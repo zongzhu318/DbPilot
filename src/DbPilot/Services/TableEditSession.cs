@@ -13,26 +13,58 @@ public sealed class TableEditSession
     public IReadOnlyList<ColumnInfo> Columns { get; }
     public bool CommitUncertain { get; set; }
     public event Action? Changed;
-    public int PendingCount => GetChanges(false).Count;
+    private readonly bool[] _editable;
+    private bool _batching;
+    private void NotifyChange(){if(!_batching)Changed?.Invoke();}
+    public int PendingCount
+    {
+        get{
+            int count=0;
+            foreach(DataRow row in Data.Rows){
+                if(row.RowState is DataRowState.Added or DataRowState.Deleted){count++;continue;}
+                if(row.RowState!=DataRowState.Modified)continue;
+                for(int i=0;i<Columns.Count;i++)
+                    if(CanEditColumn(i) && !Equals(row[i,DataRowVersion.Original],row[i,DataRowVersion.Current])){count++;break;}
+            }
+            return count;
+        }
+    }
     public TableEditSession(QueryResult result,IReadOnlyList<ColumnInfo> columns)
     {
         if(!columns.Any(c=>c.PrimaryKey))throw new InvalidOperationException("该表没有主键，结果保持只读。");
         if(result.Columns.Count!=columns.Count || result.Columns.Distinct(StringComparer.Ordinal).Count()!=result.Columns.Count || !result.Columns.ToHashSet(StringComparer.Ordinal).SetEquals(columns.Select(c=>c.Name)))
             throw new InvalidOperationException("查询列与表结构不一致，结果保持只读。");
         _original=result;Columns=result.Columns.Select(n=>columns.Single(c=>c.Name==n)).ToArray();
-        Data=ResultTable.Create(result);Data.AcceptChanges();
+        Data=ResultTable.Create(result);
+        _editable=Enumerable.Range(0,Columns.Count).Select(i=>!Columns[i].IsGenerated &&
+            !(result.Types is {} types && i<types.Count && types[i].IsArray) &&
+            !(result.PreviewColumns?.Contains(i)??false) && !result.Rows.Any(row=>row[i] is Array)).ToArray();
         for(int i=0;i<Data.Rows.Count;i++)_snapshots[Data.Rows[i]]=result.Rows[i].Select(CloneValue).ToArray();
         for(int i=0;i<Columns.Count;i++)Data.Columns[i].ReadOnly=!CanEditColumn(i);
-        Data.ColumnChanged+=(_,e)=>{if(e.ProposedValue is null or DBNull)_explicitNulls.Add((e.Row,e.Column!.Ordinal));else _explicitNulls.Remove((e.Row,e.Column!.Ordinal));Changed?.Invoke();};
-        Data.RowChanged+=(_,_)=>Changed?.Invoke();Data.RowDeleted+=(_,_)=>Changed?.Invoke();
+        Data.ColumnChanged+=(_,e)=>{if(e.ProposedValue is null or DBNull)_explicitNulls.Add((e.Row,e.Column!.Ordinal));else _explicitNulls.Remove((e.Row,e.Column!.Ordinal));NotifyChange();};
+        Data.RowChanged+=(_,_)=>NotifyChange();Data.RowDeleted+=(_,_)=>NotifyChange();
     }
     private static object? CloneValue(object? value)=>value is byte[] b ? b.ToArray() : value;
-    public bool CanEditColumn(int index)=>!Columns[index].IsGenerated && !_original.Rows.Any(r=>r[index] is Array) && !(_original.Types is {} types && types[index].IsArray) && !(_original.PreviewColumns?.Contains(index)??false);
+    public bool CanEditColumn(int index)=>_editable[index];
     public DataRow AddRow()
     {
         EnsureWritable();var row=Data.NewRow();Data.Rows.Add(row);return row;
     }
     public void DeleteRow(DataRow row){EnsureWritable();row.Delete();}
+    public void DeleteRows(IReadOnlyList<DataRow> rows)
+    {
+        EnsureWritable();
+        if(rows.Any(r=>r.Table!=Data || r.RowState is DataRowState.Deleted or DataRowState.Detached))
+            throw new InvalidOperationException("选中的行已变化，请重新选择。");
+        _batching=true;
+        Data.BeginLoadData();
+        try{foreach(var row in rows)row.Delete();}
+        finally{
+            _batching=false;
+            Data.EndLoadData();
+            NotifyChange();
+        }
+    }
     public void SetNull(DataRow row,int column)
     {
         EnsureWritable();if(!CanEditColumn(column))throw new InvalidOperationException("自动生成或二进制字段不可编辑。");

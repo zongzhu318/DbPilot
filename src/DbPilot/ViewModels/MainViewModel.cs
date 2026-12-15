@@ -79,7 +79,7 @@ public sealed partial class MainViewModel : Observable
     public async Task ExpandAsync(ObjectNode node) => await Guard(async ct =>
     {
         EnsureConnected(node.Profile);
-        Connection = node.Profile;
+        if(Tab is null)Connection = node.Profile;
         if (node.Loaded) return;
         node.Children.Clear(); node.Children.Add(new ObjectNode { Label="正在加载…",Profile=node.Profile,Kind=ObjectNodeKind.Hint,Loaded=true });
         try {
@@ -116,11 +116,13 @@ public sealed partial class MainViewModel : Observable
     }
     public void NewQuery(string? sql=null, ConnectionProfile? profile=null, DbObject? table=null)
     {
-        var tab = new QueryTab { Title=table?.Name ?? $"查询 {Tabs.Count+1}",Connection=profile ?? CurrentProfile,Table=table };
+        int number=1;
+        while(Tabs.Any(t=>t.Title==$"查询 {number}"))number++;
+        var tab = new QueryTab { Title=table?.Name ?? $"查询 {number}",Connection=profile ?? CurrentProfile,Table=table };
         if(sql is not null) tab.Sql=sql;if(table is not null)tab.SavedSql=tab.Sql; Tabs.Add(tab); Tab=tab;
     }
     public void SelectTab(QueryTab? tab) { Tab=tab; if(tab?.Connection is not null) Connection=Connections.FirstOrDefault(c=>c.Id==tab.Connection.Id); ResultChanged?.Invoke(tab?.Result); }
-    public async Task ExecuteAsync(string sql,int limit=500,bool tableBrowse=false,IReadOnlyList<ColumnInfo>? browseColumns=null,IReadOnlyList<int>? previewColumns=null) => await Guard(async ct =>
+    public async Task ExecuteAsync(string sql,int limit=500,bool tableBrowse=false,IReadOnlyList<ColumnInfo>? browseColumns=null,IReadOnlyList<int>? previewColumns=null,int lineOffset=0) => await Guard(async ct =>
     {
         var tab=Tab ?? throw new InvalidOperationException("请新建查询。");
         LastScriptErrorLine=null;
@@ -131,26 +133,36 @@ public sealed partial class MainViewModel : Observable
         await using var provider=_createProvider(profile); var watch=Stopwatch.StartNew();
         Log($"正在执行 · {profile.Name}");
         QueryResult result;
-        bool scriptFailed=false;
+        string? firstError=null;
         if(tableBrowse){result=await provider.QueryAsync(sql,limit,ct);if(previewColumns is {Count:>0})result=result with{PreviewColumns=previewColumns};tab.ResultSets=[result];}
         else {
             using var reader=new StringReader(sql);
             var outcomes=await ScriptRunner.RunAsync(provider,reader,profile.Kind,Settings.ContinueOnScriptError,limit,null,ct,capReadOnlyQueries:true);
-            foreach(var outcome in outcomes)if(outcome.Error is {} error){LastScriptErrorLine??=outcome.Line;scriptFailed=true;Log($"批次 {outcome.Batch} · 第 {outcome.Line} 行：{error}","Error");}
+            foreach(var outcome in outcomes)if(outcome.Error is {} error){
+                int line=outcome.Line+lineOffset;
+                LastScriptErrorLine??=line;
+                string message=$"批次 {outcome.Batch} · 起始行 {line}：{error}";
+                firstError??=message;
+                Log(message,"Error");
+            }
             tab.ResultSets=outcomes.SelectMany(o=>o.Results).TakeLast(100).ToArray();
             result=tab.ResultSets.LastOrDefault()??new QueryResult([],[],0,false);
         }
         tab.ResultIndex=Math.Max(0,tab.ResultSets.Count-1);tab.Result=result;tab.Edits=null;
         if(tableBrowse){tab.SavedSql=sql;tab.BrowseSql=sql;tab.PageSize=limit;tab.TableColumns=browseColumns;tab.PreviewColumns=previewColumns??[];await PrepareEditsAsync(provider,tab,result,browseColumns,ct);}
-        else{tab.Table=null;tab.BrowseSql="";tab.TableColumns=null;tab.PreviewColumns=null;}
+        else{tab.ClearBrowseState();}
         if (ReferenceEquals(Tab,tab)) ResultChanged?.Invoke(result);
-        Log($"{(scriptFailed?"执行结束（存在失败批次）":"执行完成")} · {watch.ElapsedMilliseconds} ms · {tab.ResultSets.Count} 个结果 · {result.Rows.Count} 行 · 受影响 {Math.Max(0,result.Affected)} 行" + (result.Truncated ? $" · 结果超过 {limit} 行，已截取前 {limit} 行（SQL 未改动）" : ""));
-        if(scriptFailed)return;
+        if(firstError is not null){Status=firstError;return;}
+        Log($"执行完成 · {watch.ElapsedMilliseconds} ms · {tab.ResultSets.Count} 个结果 · {result.Rows.Count} 行 · 受影响 {Math.Max(0,result.Affected)} 行" + (result.Truncated ? $" · 结果超过 {limit} 行，已截取前 {limit} 行" : ""));
+        await RecordQueryAsync(profile,sql,watch.ElapsedMilliseconds,result.Rows.Count);
+    });
+    private async Task RecordQueryAsync(ConnectionProfile profile,string sql,long elapsed,int rows)
+    {
         Connected(profile);
-        History.Insert(0,new(DateTimeOffset.Now,profile.Id,profile.Name,sql,watch.ElapsedMilliseconds,result.Rows.Count,profile.Database));
+        History.Insert(0,new(DateTimeOffset.Now,profile.Id,profile.Name,sql,elapsed,rows,profile.Database));
         while(History.Count>200)History.RemoveAt(History.Count-1);
         try{await Store.SaveHistoryAsync(History);}catch(Exception ex){Log("查询已完成，但历史保存失败："+ex.Message);}
-    });
+    }
     public void SelectResult(int index)
     {
         if(Busy || Tab is not {} tab || index<0 || index>=tab.ResultSets.Count || index==tab.ResultIndex)return;
@@ -173,26 +185,57 @@ public sealed partial class MainViewModel : Observable
         var profile=CloneForDatabase(node.Profile,node.Database);
         var existing=Tabs.FirstOrDefault(t=>t.Connection?.Id==profile.Id&&t.Connection.Database==profile.Database&&t.Table==node.Object);
         if(existing is not null){SelectTab(existing);Log("已切换到表浏览页 · "+node.Object);return;}
-        await using var provider=_createProvider(profile);
-        IReadOnlyList<ColumnInfo> columns;BrowseQuery browse;
-        try{columns=await provider.ColumnsAsync(node.Object,CancellationToken.None);browse=provider.BuildBrowse(node.Object,columns,"",0,size);}
-        catch(Exception ex){Log("读取表结构失败："+ex.Message,"Error");return;}
-        NewQuery(browse.Sql,profile,node.Object);
-        Tab!.TableColumns=columns;Tab.PreviewColumns=browse.PreviewColumns;
-        await ExecuteAsync(browse.Sql,size,true,columns,browse.PreviewColumns);
+        var tab=new QueryTab {Title=node.Object.Name,Connection=profile,Table=node.Object};
+        await LoadTablePageAsync(tab,"",0,size,null,opening:true);
     }
-    public async Task BrowseAsync(string filter,int page,int size)
+    public Task BrowseAsync(string filter,int page,int size)=>LoadTablePageAsync(Tab,filter,page,size,Tab?.Sort,
+        conditions:filter==Tab?.Filter?Tab.AppliedFilter:null);
+    public Task ApplyTableFilterAsync(TableFilter filter)=>LoadTablePageAsync(Tab,"",0,Tab?.PageSize??100,Tab?.Sort,conditions:filter);
+    public Task SortTableAsync(BrowseSort? sort)=>LoadTablePageAsync(Tab,Tab?.Filter??"",0,Tab?.PageSize??100,sort,conditions:Tab?.AppliedFilter);
+    private Task LoadTablePageAsync(QueryTab? tab,string filter,int page,int size,BrowseSort? sort,bool opening=false,TableFilter? conditions=null)=>Guard(async ct=>
     {
-        if(Busy){Log("已有任务运行，请等待或终止当前任务。");return;}
-        if(Tab?.Edits is {} edits && (edits.PendingCount>0 || edits.CommitUncertain)){Log("请先提交或撤销未提交的数据改动；提交结果未知时请先核对数据库。");return;}
-        if(Tab?.Table is not {} table) { Log("请先单击表节点打开数据浏览。"); return; }
-        if (filter.Contains(';') || filter.Contains("--") || filter.Contains("/*")) { Log("筛选条件仅接受单个 WHERE 表达式。"); return; }
-        await using var provider=_createProvider(Tab.Connection!);
-        Tab.Page=Math.Max(0,page);Tab.Filter=filter;
-        var columns=Tab.TableColumns;
-        var browse=columns is null ? new BrowseQuery(provider.PageSql(table,filter,Tab.Page,size),[]) : provider.BuildBrowse(table,columns,filter,Tab.Page,size);
-        Tab.Sql=browse.Sql;Tab.PreviewColumns=browse.PreviewColumns;
-        await ExecuteAsync(Tab.Sql,size,true,columns,browse.PreviewColumns);
+        if(tab?.Table is not {} table || tab.Connection is not {} profile)throw new InvalidOperationException("请先打开表。");
+        EnsureNoPendingEdits(tab);
+        if(tab.IsDirty)throw new InvalidOperationException("表浏览 SQL 已修改，请先另存或撤销修改。");
+        if(conditions is null && (filter.Contains(';') || filter.Contains("--") || filter.Contains("/*")))throw new ArgumentException("筛选条件仅接受单个 WHERE 表达式。");
+        EnsureConnected(profile);
+        var watch=Stopwatch.StartNew();
+        Log($"正在读取 {table} · 第 {page+1} 页");
+        await using var provider=_createProvider(profile);
+        var columns=tab.TableColumns??await provider.ColumnsAsync(table,ct);
+        if(conditions is not null)filter=conditions.Build(provider,profile.Kind,columns);
+        var query=provider.BuildBrowse(table,columns,filter,page,size,sort,probeNext:true);
+        var displaySql=provider.BuildBrowse(table,columns,filter,page,size,sort).Sql;
+        var result=await provider.QueryAsync(query.Sql,size,ct);
+        ct.ThrowIfCancellationRequested();
+        // Keep the visible page and its edit session intact until the request succeeds.
+        if(!opening){
+            EnsureNoPendingEdits(tab);
+            if(tab.IsDirty)throw new InvalidOperationException("SQL 已修改，已保留原页面。");
+        }
+        tab.Page=page;
+        tab.Filter=filter;
+        tab.AppliedFilter=conditions;
+        tab.PageSize=size;
+        tab.Sort=sort;
+        tab.TableColumns=columns;
+        tab.PreviewColumns=query.PreviewColumns;
+        tab.BrowseSql=query.Sql;
+        tab.SavedSql=tab.Sql=displaySql;
+        await SetPageResultAsync(provider,tab,result,ct);
+        if(opening){Tabs.Add(tab);SelectTab(tab);}
+        else if(ReferenceEquals(Tab,tab))ResultChanged?.Invoke(tab.Result);
+        Log($"已读取 {table} · 第 {page+1} 页 · {result.Rows.Count} 行 · {watch.ElapsedMilliseconds} ms");
+        await RecordQueryAsync(profile,displaySql,watch.ElapsedMilliseconds,result.Rows.Count);
+    });
+    private async Task SetPageResultAsync(IDbProvider provider,QueryTab tab,QueryResult result,CancellationToken ct)
+    {
+        tab.HasNextPage=result.Truncated;
+        tab.Result=result with {Truncated=false,PreviewColumns=tab.PreviewColumns};
+        tab.ResultSets=[tab.Result];
+        tab.ResultIndex=0;
+        tab.Edits=null;
+        await PrepareEditsAsync(provider,tab,tab.Result,tab.TableColumns,ct);
     }
     private static void EnsureNoPendingEdits(QueryTab tab)
     {
@@ -216,14 +259,12 @@ public sealed partial class MainViewModel : Observable
         try{affected=await editable.ApplyChangesAsync(tab.Table!,changes,ct);}
         catch(EditCommitUncertainException){edits.CommitUncertain=true;ResultChanged?.Invoke(tab.Result);throw;}
         // Acknowledged commit is final even if the subsequent refresh fails. Never retry this batch.
-        tab.Result=edits.AcceptCommitted();tab.Edits=null;
+        tab.Result=edits.AcceptCommitted();tab.ResultSets=[tab.Result];tab.Edits=null;
         if(ReferenceEquals(Tab,tab))ResultChanged?.Invoke(tab.Result);
         try{
             var refreshed=await provider.QueryAsync(tab.BrowseSql,tab.PageSize,ct);
-            if(tab.PreviewColumns is {Count:>0})refreshed=refreshed with{PreviewColumns=tab.PreviewColumns};
-            tab.Result=refreshed;
-            await PrepareEditsAsync(provider,tab,refreshed,tab.TableColumns,ct);
-            if(ReferenceEquals(Tab,tab))ResultChanged?.Invoke(refreshed);
+            await SetPageResultAsync(provider,tab,refreshed,ct);
+            if(ReferenceEquals(Tab,tab))ResultChanged?.Invoke(tab.Result);
             Log($"事务提交成功 · {affected} 行变更 · 数据已刷新。");
         }catch(Exception ex){Log($"事务已提交成功（{affected} 行），刷新失败：{ex.Message}。请重新加载表，不要重复提交。");}
     });
@@ -235,7 +276,7 @@ public sealed partial class MainViewModel : Observable
     public void DiscardUncertainSession()
     {
         if(Busy)return;
-        if(Tab is {} tab){tab.Edits=null;tab.Result=null;ResultChanged?.Invoke(null);Log("已丢弃本地待确认会话，请重新加载表核对服务器数据。");}
+        if(Tab is {} tab){tab.Edits=null;tab.Result=null;tab.ResultSets=[];ResultChanged?.Invoke(null);Log("已丢弃本地待确认会话，请重新加载表核对服务器数据。");}
     }
     public async Task SaveProfileAsync(ConnectionProfile profile,Guid? replace=null)
     {

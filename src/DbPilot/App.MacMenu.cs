@@ -31,6 +31,7 @@ public sealed partial class App
         _macActionItems.Clear();
         NativeMenu.SetMenu(win,BuildWindowMenu(win));
         _macMenuBuilt=true;
+        win.UpdateMenuState();
     }
     internal static void RefreshMacMenu(Window mainWindow)
     {
@@ -38,6 +39,10 @@ public sealed partial class App
         if(!_macMenuBuilt){BuildMacWindowMenu(win);return;}
         if(_macSettingsItem is not null)_macSettingsItem.Gesture=win.NativeShortcutGesture("tools.settings");
         foreach(var (actionId,item) in _macActionItems)item.Gesture=win.NativeShortcutGesture(actionId);
+    }
+    internal static void UpdateMacCommand(string id,bool enabled)
+    {
+        if(_macActionItems.TryGetValue(id,out var item) && item.IsEnabled!=enabled)item.IsEnabled=enabled;
     }
     private static NativeMenu BuildAppMenu()
     {
@@ -75,14 +80,15 @@ public sealed partial class App
             ("新建查询","query.new","NewQuery"),
             ("打开脚本","query.open","OpenScript"),
             ("保存脚本","query.save","SaveScript"),
+            ("关闭当前标签","query.close","CloseTab"),
             null,
             ("查询历史","query.history","ShowHistory"),
             ("配置备份","connection.backup","WorkspaceBackup")));
         menu.Items.Add(SubMenu("查询",win,
             ("执行 SQL","query.execute","RunSql"),
             ("执行选中 SQL","query.executeSelection","RunSelectionSql"),
+            ("执行当前语句","query.executeCurrent","RunCurrentStatement"),
             ("终止任务","query.stop","StopSql"),
-            ("关闭查询","query.close","CloseTab"),
             null,
             ("格式化 SQL","query.format","FormatSql"),
             ("SQL 补全","query.complete","ShowCompletionMenu"),
@@ -90,6 +96,7 @@ public sealed partial class App
             ("执行计划","query.explain","ExplainSql"),
             ("导出结果","query.export","ExportResult")));
         menu.Items.Add(SubMenu("查看",win,
+            ("查找对象","view.findObject","FindObject"),
             ("显示 / 隐藏侧栏","view.sidebar","ToggleSidebar"),
             ("展开 / 收起 SQL 编辑器","view.editor","ToggleEditor"),
             ("显示 / 隐藏日志","view.logs","ToggleLogs"),
@@ -97,15 +104,19 @@ public sealed partial class App
             null,
             ("表列表","view.catalog","ShowCatalog"),
             ("刷新","view.refresh","RefreshCurrent"),
+            ("下一个标签","tabs.next","NextTab"),
+            ("上一个标签","tabs.previous","PreviousTab"),
             ("切换主题","view.theme","ToggleTheme")));
         menu.Items.Add(SubMenu("工具",win,
             ("新建数据库","database.create","CreateDatabase"),
             ("新建表","table.create","CreateTable"),
+            ("设计当前表","table.design","DesignCurrentTable"),
             null,
             ("SQL 模板","query.templates","ShowTemplates"),
             ("图表","tools.chart","OpenChart"),
             ("数据库工具","tools.database","OpenDatabaseTools")));
         menu.Items.Add(SubMenu("帮助",win,
+            ("快捷键速查","help.shortcuts","ShowShortcuts"),
             ("检查更新","tools.update","CheckForUpdates")));
         return menu;
     }

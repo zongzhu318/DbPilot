@@ -1,4 +1,6 @@
+using Avalonia.Controls;
 using Avalonia.Interactivity;
+using DbPilot.Models;
 
 namespace DbPilot.Views;
 public sealed partial class MainWindow
@@ -21,12 +23,18 @@ public sealed partial class MainWindow
             case "CloseTab":CloseTab(this,args);break;
             case "RunSql":RunSql(this,args);break;
             case "RunSelectionSql":RunSelectionSql(this,args);break;
+            case "RunCurrentStatement":RunCurrentStatement(this,args);break;
             case "StopSql":StopSql(this,args);break;
             case "FormatSql":FormatSql(this,args);break;
             case "ShowCompletionMenu":ShowCompletionMenu(this,args);break;
             case "ExportResult":ExportResult(this,args);break;
             case "ShowHistory":ShowHistory(this,args);break;
             case "WorkspaceBackup":WorkspaceBackup(this,args);break;
+            case "FindObject":FindObject(this,args);break;
+            case "NextTab":SelectRelativeTab(1);break;
+            case "PreviousTab":SelectRelativeTab(-1);break;
+            case "DesignCurrentTable":DesignCurrentTable(this,args);break;
+            case "ShowShortcuts":ShowShortcuts(this,args);break;
             case "ToggleSidebar":ToggleSidebar(this,args);break;
             case "ToggleEditor":ToggleEditor(this,args);break;
             case "ToggleLogs":ToggleLogs(this,args);break;
@@ -43,6 +51,58 @@ public sealed partial class MainWindow
             case "ShowSettings":ShowSettings(this,args);break;
             case "CheckForUpdates":CheckForUpdates(this,args);break;
         }
+    }
+    private async void RefreshFromMenu(object? sender,RoutedEventArgs e)=>await RefreshCurrent();
+    private void NextTabFromMenu(object? sender,RoutedEventArgs e)=>SelectRelativeTab(1);
+    private void PreviousTabFromMenu(object? sender,RoutedEventArgs e)=>SelectRelativeTab(-1);
+    private async void DesignCurrentTable(object? sender,RoutedEventArgs e)
+    {
+        if(_vm.Busy)return;
+        if(TableCatalogPanel.IsVisible){OpenCatalogDesign(sender,e);return;}
+        if(_vm.Tab is {Table:{} table,Connection:{} profile} && IsTableObject(table) && !_vm.IsClosed(profile))
+            await OpenDesigner(profile,table);
+        else _vm.Log("请先打开要设计的表。");
+    }
+    internal void UpdateMenuState()
+    {
+        if(FileNewQuery is null)return;
+        void Enable(MenuItem item,string id,bool enabled){
+            item.IsEnabled=enabled;
+            App.UpdateMacCommand(id,enabled);
+        }
+        bool idle=!_vm.Busy;
+        bool connected=idle && _vm.Connection is {} c && !_vm.IsClosed(c);
+        bool page=idle && _vm.HasTab && !TableCatalogPanel.IsVisible;
+        bool script=page && SqlEditor.Document.TextLength>0;
+        bool results=page && _vm.Tab?.Result is {Columns.Count:>0};
+        var table=TableCatalogPanel.IsVisible?TableCatalogGrid.SelectedItem as DbObject:_vm.Tab?.Table;
+        Enable(FileNewQuery,"query.new",idle);
+        Enable(FileOpenScript,"query.open",idle);
+        Enable(FileSaveScript,"query.save",page);
+        Enable(FileCloseQuery,"query.close",idle&&_vm.HasTab);
+        Enable(FileOpenConnection,"connection.open",idle && _vm.Connection is {} profile && !_vm.IsOpen(profile));
+        Enable(FileCloseConnection,"connection.close",connected && _vm.IsOpen(_vm.Connection!));
+        Enable(FileEditConnection,"connection.edit",idle&&_vm.Connection!=null);
+        Enable(FileCopyConnection,"connection.copy",idle&&_vm.Connection!=null);
+        Enable(FileDeleteConnection,"connection.delete",idle&&_vm.Connection!=null);
+        Enable(QueryRunMenuItem,"query.execute",script&&connected);
+        Enable(QueryRunSelectionMenuItem,"query.executeSelection",script&&connected&&SqlEditor.SelectionLength>0);
+        Enable(QueryRunCurrentMenuItem,"query.executeCurrent",script&&connected);
+        Enable(QueryStopMenuItem,"query.stop",!idle);
+        Enable(QueryFormatMenuItem,"query.format",script);
+        Enable(QueryCompletionMenuItem,"query.complete",page);
+        Enable(QueryExportMenuItem,"query.export",results);
+        Enable(ToolsExplain,"query.explain",script&&connected);
+        Enable(ToolsChart,"tools.chart",results);
+        Enable(ToolsDesign,"table.design",connected&&table is not null&&IsTableObject(table));
+        Enable(ToolsCreateTable,"table.create",connected&&!string.IsNullOrEmpty(_vm.CurrentProfile?.Database));
+        Enable(ToolsCreateDatabase,"database.create",connected);
+        Enable(ToolsDatabase,"tools.database",idle);
+        Enable(ViewNextTab,"tabs.next",idle&&_vm.Tabs.Count>1);
+        Enable(ViewPreviousTab,"tabs.previous",idle&&_vm.Tabs.Count>1);
+        Enable(ViewEditorMenuItem,"view.editor",page);
+        Enable(ViewCatalogMenuItem,"view.catalog",ShowTablesButton.IsEnabled);
+        Enable(ViewRefreshMenuItem,"view.refresh",idle&&_vm.Connection!=null);
     }
     private async void ShowAbout(object? sender,RoutedEventArgs e)=>await App.ShowAbout(this);
 }

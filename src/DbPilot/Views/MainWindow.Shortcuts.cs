@@ -39,14 +39,38 @@ public sealed partial class MainWindow
         SetGesture(FileNewQuery,"query.new");SetGesture(FileOpenScript,"query.open");SetGesture(FileSaveScript,"query.save");
         SetGesture(FileHistory,"query.history");SetGesture(FileBackup,"connection.backup");
         SetGesture(QueryRunMenuItem,"query.execute");SetGesture(QueryRunSelectionMenuItem,"query.executeSelection");SetGesture(QueryStopMenuItem,"query.stop");
+        SetGesture(QueryRunCurrentMenuItem,"query.executeCurrent");SetGesture(ExecuteCurrentEditorSqlMenu,"query.executeCurrent");
         SetGesture(QueryFormatMenuItem,"query.format");SetGesture(QueryCompletionMenuItem,"query.complete");SetGesture(QueryExportMenuItem,"query.export");
+        SetGesture(SuggestEditorSqlMenu,"query.complete");
+        ToolTip.SetTip(SuggestSqlButton,ShortcutTip("智能补全","query.complete"));
+        SetGesture(ViewFindObjectMenuItem,"view.findObject");
         SetGesture(ViewSidebarMenuItem,"view.sidebar");SetGesture(ViewEditorMenuItem,"view.editor");SetGesture(ViewLogsMenuItem,"view.logs");
         SetGesture(ViewFocusMenuItem,"view.focus");SetGesture(ViewThemeMenuItem,"view.theme");
         SetGesture(ToolsCreateDatabase,"database.create");SetGesture(ToolsCreateTable,"table.create");SetGesture(ToolsTemplates,"query.templates");
         SetGesture(ToolsExplain,"query.explain");SetGesture(ToolsChart,"tools.chart");SetGesture(ToolsDatabase,"tools.database");SetGesture(ToolsSettings,"tools.settings");
+        SetGesture(FileCloseQuery,"query.close");
+        SetGesture(ViewCatalogMenuItem,"view.catalog");
+        SetGesture(ViewRefreshMenuItem,"view.refresh");
+        SetGesture(ViewNextTab,"tabs.next");
+        SetGesture(ViewPreviousTab,"tabs.previous");
+        SetGesture(ToolsDesign,"table.design");
+        SetGesture(HelpShortcuts,"help.shortcuts");
         SetGesture(HelpUpdate,"tools.update");SetGesture(HelpAbout,"tools.about");
         SetGesture(ExecuteEditorSqlMenu,"query.execute");SetGesture(ExecuteSelectionEditorSqlMenu,"query.executeSelection");SetGesture(FormatEditorSqlMenu,"query.format");
 
+        ToolTip.SetTip(ObjectFilter,ShortcutTip("查找已加载的连接、库或表","view.findObject"));
+        ToolTip.SetTip(NewConnectionButton,ShortcutTip("新建数据库连接","connection.new"));
+        ToolTip.SetTip(OpenScriptButton,ShortcutTip("打开脚本","query.open"));
+        ToolTip.SetTip(HistoryButton,ShortcutTip("查询历史","query.history"));
+        ToolTip.SetTip(DatabaseToolsButton,ShortcutTip("数据库工具","tools.database"));
+        ToolTip.SetTip(SettingsButton,ShortcutTip("设置","tools.settings"));
+        ToolTip.SetTip(ChartButton,ShortcutTip("图表","tools.chart"));
+        ToolTip.SetTip(FilterTableButton,ShortcutTip("定位到整表筛选器","data.filter"));
+        ToolTip.SetTip(RefreshPageButton,ShortcutTip("刷新当前页","view.refresh"));
+        StartRunKey.Text=ShortcutTip("运行全部","query.execute");
+        StartSaveKey.Text=ShortcutTip("保存脚本","query.save");
+        StartRefreshKey.Text=ShortcutTip("刷新","view.refresh");
+        UpdateFragmentAction();
         ToolTip.SetTip(NewQueryButton,ShortcutTip("新建查询","query.new"));
         ToolTip.SetTip(ShowTablesButton,ShortcutTip("浏览当前数据库的表","view.catalog"));
         ToolTip.SetTip(ExecuteSqlButton,ShortcutTip("执行编辑器中的全部 SQL","query.execute"));
@@ -107,6 +131,7 @@ public sealed partial class MainWindow
             case "query.close":CloseTab(this,args);break;
             case "query.execute":await Run();break;
             case "query.executeSelection":await Run(selectionOnly:true);break;
+            case "query.executeCurrent":RunCurrentStatement(this,args);break;
             case "query.stop":StopSql(this,args);break;
             case "query.format":FormatSql(this,args);break;
             case "query.complete":await ShowCompletionFromShortcut();break;
@@ -114,6 +139,7 @@ public sealed partial class MainWindow
             case "query.templates":ShowTemplates(this,args);break;
             case "query.explain":ExplainSql(this,args);break;
             case "query.export":ExportResult(this,args);break;
+            case "view.findObject":FindObject(this,args);break;
             case "view.sidebar":ToggleSidebar(this,args);break;
             case "view.editor":ToggleEditor(this,args);break;
             case "view.logs":ToggleLogs(this,args);break;
@@ -135,6 +161,8 @@ public sealed partial class MainWindow
             case "data.revert":RevertDataEdits(this,args);break;
             case "tools.chart":OpenChart(this,args);break;
             case "tools.database":OpenDatabaseTools(this,args);break;
+            case "table.design":DesignCurrentTable(this,args);break;
+            case "help.shortcuts":ShowShortcuts(this,args);break;
             case "tools.settings":ShowSettings(this,args);break;
             case "tools.update":CheckForUpdates(this,args);break;
             case "tools.about":await App.ShowAbout(this);break;
@@ -157,7 +185,7 @@ public sealed partial class MainWindow
 
     private void SelectRelativeTab(int delta)
     {
-        if(_vm.Tabs.Count<2||_vm.Tab is not {} current)return;
+        if(_vm.Busy || _vm.Tabs.Count<2||_vm.Tab is not {} current)return;
         int index=_vm.Tabs.IndexOf(current);
         _vm.Tab=_vm.Tabs[(index+delta+_vm.Tabs.Count)%_vm.Tabs.Count];
     }
@@ -165,13 +193,15 @@ public sealed partial class MainWindow
     private async Task RefreshCurrent()
     {
         if(TableCatalogPanel.IsVisible){await ShowTableCatalog();return;}
-        if(_vm.Tab?.Table is not null){await Browse(_vm.Tab.Page);return;}
+        if(_vm.Tab?.Table is not null){await Browse(_vm.Tab.Page,_vm.Tab.Filter);return;}
         if(_vm.Connection is not null){_vm.RebuildTree();await RefreshDatabasePicker(true);}
     }
 
     private void FocusWhereFilter()
     {
         if(_vm.Tab?.Table is null)return;
-        WhereFilter.Focus();WhereFilter.SelectAll();
+        if(TableCatalogPanel.IsVisible)CloseCatalog();
+        if(WhereFilter.IsVisible){WhereFilter.Focus();WhereFilter.SelectAll();}
+        else FilterRows.Children.OfType<FilterRow>().FirstOrDefault()?.FocusInput();
     }
 }

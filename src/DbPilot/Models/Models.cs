@@ -40,13 +40,18 @@ public sealed record DbObject(string Database, string Schema, string Name, strin
 {
     public override string ToString() => string.IsNullOrEmpty(Schema) ? Name : $"{Schema}.{Name}";
 }
-public sealed record ColumnInfo(string Name, string Type, bool Nullable, bool PrimaryKey, string Default, string Comment, bool IsTag = false, bool IsGenerated = false, bool HasDefault = false, bool IsIdentity = false, string GenerationExpression = "", bool Stored = false);
+public sealed record ColumnInfo(string Name, string Type, bool Nullable, bool PrimaryKey, string Default, string Comment, bool IsTag = false, bool IsGenerated = false, bool HasDefault = false, bool IsIdentity = false, string GenerationExpression = "", bool Stored = false)
+{
+    public string Collation { get; init; }="";
+    public string Extra { get; init; }="";
+}
 public sealed record IndexInfo(string Name, string Columns, string Kind);
 public sealed record QueryResult(IReadOnlyList<string> Columns, IReadOnlyList<object?[]> Rows, long Affected, bool Truncated, IReadOnlyList<Type>? Types = null, IReadOnlyList<int>? PreviewColumns = null);
 public sealed record QueryHistoryEntry(DateTimeOffset ExecutedAt,Guid ConnectionId,string ConnectionName,string Sql,long Elapsed,int Rows,string Database="")
 {
     public override string ToString()=>$"{ExecutedAt.ToLocalTime():MM-dd HH:mm}  {ConnectionName} · {Elapsed} ms · {Rows} 行";
 }
+public sealed record BrowseSort(string Column, bool Descending);
 public sealed class QueryTab : Observable
 {
     private string _sql = "-- 在这里编写 SQL，按 Ctrl+R 或 ⌘R 执行\nSELECT 1;";
@@ -55,9 +60,10 @@ public sealed class QueryTab : Observable
     public bool IsDirty => Sql != SavedSql;
     private string _title="查询";
     public string Title { get=>_title; set{if(Set(ref _title,value))Changed(nameof(DisplayTitle));} }
-    public string DisplayTitle=>Title+(IsDirty?" •":"");
+    public string DisplayTitle=>Title+(IsDirty || Edits?.PendingCount>0 || Edits?.CommitUncertain==true?" •":"");
     public string Sql { get => _sql; set {if(Set(ref _sql,value)){Changed(nameof(IsDirty));Changed(nameof(DisplayTitle));}} }
     public string? FilePath { get; set; }
+    public bool? EditorVisible { get; set; }
     private ConnectionProfile? _connection;
     public ConnectionProfile? Connection { get=>_connection; set{if(Set(ref _connection,value))Changed(nameof(ContextLabel));} }
     public string ContextLabel=>Connection is null?"尚未选择连接":$"{Connection.Name} / {(string.IsNullOrWhiteSpace(Connection.Database)?"未选择数据库":Connection.Database)}";
@@ -68,13 +74,33 @@ public sealed class QueryTab : Observable
     public IReadOnlyList<ColumnInfo>? TableColumns { get; set; }
     public IReadOnlyList<int>? PreviewColumns { get; set; }
     public int Page { get; set; }
+    public bool HasNextPage { get; set; }
+    public BrowseSort? Sort { get; set; }
     public QueryResult? Result { get; set; }
     public IReadOnlyList<QueryResult> ResultSets { get; set; } = [];
     public int ResultIndex { get; set; }
-    public Services.TableEditSession? Edits { get; set; }
+    private Services.TableEditSession? _edits;
+    public Services.TableEditSession? Edits
+    {
+        get=>_edits;
+        set{
+            if(ReferenceEquals(_edits,value))return;
+            if(_edits is not null)_edits.Changed-=EditsChanged;
+            _edits=value;
+            if(value is not null)value.Changed+=EditsChanged;
+            EditsChanged();
+        }
+    }
+    private void EditsChanged()=>Changed(nameof(DisplayTitle));
     public string BrowseSql { get; set; } = "";
     public string Filter { get; set; } = "";
+    public Services.TableFilter? AppliedFilter { get; set; }
     public int PageSize { get; set; } = 100;
+    public void ClearBrowseState()
+    {
+        Table=null;TableColumns=null;PreviewColumns=null;Edits=null;
+        BrowseSql="";Page=0;Filter="";AppliedFilter=null;Sort=null;HasNextPage=false;
+    }
     public override string ToString() => Title;
 }
 public enum ObjectNodeKind { Connection, Database, Category, Table, View, Object, Column, Hint }
@@ -128,13 +154,18 @@ public sealed class ObjectNode : Observable
 public sealed class AppSettings
 {
     public bool Dark { get; set; }
-    public double FontSize { get; set; } = 14;
+    public const double DefaultEditorSize=15;
+    public static string DefaultEditorFont=>OperatingSystem.IsMacOS()?"Menlo,Monaco,PingFang SC,monospace":
+        OperatingSystem.IsWindows()?"Cascadia Code,Consolas,Microsoft YaHei UI,monospace":"JetBrains Mono,DejaVu Sans Mono,Noto Sans CJK SC,monospace";
+    public double FontSize { get; set; } = DefaultEditorSize;
+    public bool AutoCompletion { get; set; } = true;
+    public bool HighlightCurrentLine { get; set; } = true;
     public bool WordWrap { get; set; }
     public bool LineNumbers { get; set; } = true;
     public double SidebarWidth { get; set; } = 220;
     public double Width { get; set; } = 1360;
     public double Height { get; set; } = 860;
-    public string FontFamily { get; set; } = "Cascadia Code,Consolas,monospace";
+    public string FontFamily { get; set; } = DefaultEditorFont;
     public Dictionary<string,string> Shortcuts { get; set; } = new();
     public bool PersistLogs { get; set; } = true;
     public bool ContinueOnScriptError { get; set; }

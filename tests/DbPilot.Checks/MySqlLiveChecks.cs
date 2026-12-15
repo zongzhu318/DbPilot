@@ -11,7 +11,7 @@ using DbPilot.ViewModels;
 namespace DbPilot.Checks;
 internal static class MySqlLiveChecks
 {
-    public static async Task<int> Run()
+    public static async Task<int> Run(bool workflowOnly=false)
     {
         var host=Environment.GetEnvironmentVariable("DBPILOT_MYSQL_HOST")??throw new InvalidOperationException("Set DBPILOT_MYSQL_HOST.");
         var password=Environment.GetEnvironmentVariable("DBPILOT_MYSQL_PASSWORD")??throw new InvalidOperationException("Set DBPILOT_MYSQL_PASSWORD.");
@@ -31,8 +31,11 @@ internal static class MySqlLiveChecks
                 var databases=await admin.DatabasesAsync(ct);Check(databases.Count>0,"database listing empty");
                 var value=await admin.QueryAsync("SELECT '中文🚀' AS text_value, NULL AS null_value, 123 AS numeric_value",2,ct);Check(value.Rows[0][0]?.ToString()=="中文🚀"&&value.Rows[0][1] is null,"UTF-8/NULL mismatch");
             });
-            foreach(var name in new[]{database,restored}){await admin.QueryAsync($"CREATE DATABASE {admin.Quote(name)} CHARACTER SET utf8mb4",1,ct);owned.Add(name);}
+            foreach(var name in workflowOnly?new[]{database}:new[]{database,restored}){await admin.QueryAsync($"CREATE DATABASE {admin.Quote(name)} CHARACTER SET utf8mb4",1,ct);owned.Add(name);}
             var testProfile=MainViewModel.CloneForDatabase(profile,database);await using var db=DbProviderFactory.Create(testProfile);
+            if(workflowOnly){
+                await Test("MySQL collation, cursor migration, session variables, second execution and table design",()=>MySqlWorkflowChecks.CheckDatabase(db,database,ct));
+            }else{
             var parent=new DbObject(database,"","parents","表");var items=new DbObject(database,"","items","表");
             string Q(DbObject obj)=>db.Qualified(obj);
             await db.QueryAsync($"CREATE TABLE {Q(parent)} (id INT NOT NULL PRIMARY KEY, name VARCHAR(80) NOT NULL) ENGINE=InnoDB",1,ct);
@@ -161,6 +164,7 @@ internal static class MySqlLiveChecks
                 try{await cancelProvider.QueryAsync("SELECT SLEEP(10)",1,cancel.Token);}catch(OperationCanceledException){cancelled=true;}
                 Check(cancelled,"query was not cancelled");Check(Convert.ToInt32((await cancelProvider.QueryAsync("SELECT 1",1,ct)).Rows[0][0])==1,"same connection recovery");await using var recovered=DbProviderFactory.Create(testProfile);Check(Convert.ToInt32((await recovered.QueryAsync("SELECT 1",1,ct)).Rows[0][0])==1,"recovery");
             });
+            }
         }catch(Exception ex){failures++;Console.WriteLine("FATAL "+ex.Message);results.Add(new{name="setup",status="failed",error=ex.Message});}
         finally{
             foreach(var name in owned){

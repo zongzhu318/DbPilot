@@ -20,6 +20,18 @@
   <StreamGeometry x:Key="IconBolt">M13 2L5 14H11L10 22L19 9H12Z</StreamGeometry>
  </Window.Resources>
  <Window.Styles>
+  <Style Selector="#Results TextBlock[Tag=changed]">
+   <Setter Property="Background" Value="{DynamicResource FolderFill}"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style Selector="#Results TextBlock[Tag=added]">
+   <Setter Property="Foreground" Value="{DynamicResource ActionGreen}"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style Selector="#Results TextBlock[Tag=empty]">
+   <Setter Property="Foreground" Value="{DynamicResource MutedText}"/>
+   <Setter Property="FontStyle" Value="Italic"/>
+  </Style>
   <Style Selector="Border.titleBar">
    <Setter Property="Background" Value="{DynamicResource PanelBackground}"/>
    <Setter Property="BorderBrush" Value="{DynamicResource WorkspaceBorder}"/>
@@ -31,7 +43,7 @@
    <Setter Property="Background" Value="{DynamicResource ToolbarBackground}"/>
    <Setter Property="BorderBrush" Value="{DynamicResource ToolbarBorder}"/>
    <Setter Property="BorderThickness" Value="0,0,0,1"/>
-   <Setter Property="Padding" Value="8,5"/>
+   <Setter Property="Padding" Value="10,4"/>
   </Style>
   <Style Selector="Border.compactBar Button">
    <Setter Property="FontSize" Value="11"/>
@@ -43,9 +55,9 @@
    <Setter Property="Background" Value="Transparent"/>
    <Setter Property="BorderThickness" Value="0"/>
    <Setter Property="CornerRadius" Value="6"/>
-   <Setter Property="Padding" Value="12,5"/>
-   <Setter Property="MinWidth" Value="62"/>
-   <Setter Property="MinHeight" Value="54"/>
+   <Setter Property="Padding" Value="8,4"/>
+   <Setter Property="MinWidth" Value="61"/>
+   <Setter Property="MinHeight" Value="50"/>
    <Setter Property="HorizontalContentAlignment" Value="Center"/>
    <Setter Property="VerticalContentAlignment" Value="Center"/>
   </Style>
@@ -58,7 +70,7 @@
   <Style Selector="Button.tool:disabled"><Setter Property="Opacity" Value="0.38"/></Style>
   <Style Selector="Button.tool:disabled /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/></Style>
   <Style Selector="Button.tool TextBlock">
-   <Setter Property="FontSize" Value="11"/>
+   <Setter Property="FontSize" Value="12"/>
    <Setter Property="Foreground" Value="{DynamicResource WorkspaceText}"/>
    <Setter Property="HorizontalAlignment" Value="Center"/>
   </Style>
@@ -67,11 +79,19 @@
    <Setter Property="Width" Value="1"/>
    <Setter Property="Height" Value="30"/>
    <Setter Property="Background" Value="{DynamicResource ToolbarBorder}"/>
-   <Setter Property="Margin" Value="9,0"/>
+   <Setter Property="Margin" Value="7,0"/>
    <Setter Property="VerticalAlignment" Value="Center"/>
    <Setter Property="Opacity" Value="0.9"/>
   </Style>
-  <Style Selector="#EditorWorkspaceGrid Button"><Setter Property="FontSize" Value="11"/><Setter Property="MinHeight" Value="26"/><Setter Property="Padding" Value="8,3"/></Style>
+  <Style Selector="#EditorWorkspaceGrid Button"><Setter Property="FontSize" Value="12"/><Setter Property="MinHeight" Value="26"/><Setter Property="Padding" Value="8,3"/></Style>
+  <Style Selector="#StopSqlButton:disabled Border.stopIcon"><Setter Property="Opacity" Value="0.32"/></Style>
+  <Style Selector="#EditorWorkspaceGrid.compact Button.quickCard"><Setter Property="Width" Value="154"/><Setter Property="Padding" Value="12,10"/></Style>
+  <Style Selector="TextBlock#TableCatalogTitle"><Setter Property="MaxWidth" Value="360"/></Style>
+  <Style Selector="#EditorWorkspaceGrid.compact TextBlock#TableCatalogTitle"><Setter Property="MaxWidth" Value="205"/></Style>
+  <Style Selector="#EditorWorkspaceGrid.compact TextBlock#RowCount"><Setter Property="MaxWidth" Value="78"/></Style>
+  <Style Selector="#EditorWorkspaceGrid.compact TextBlock.secondaryLabel"><Setter Property="IsVisible" Value="False"/></Style>
+  <Style Selector="#EditorWorkspaceGrid.compact Button#EditorFontButton, #EditorWorkspaceGrid.compact Button#SuggestSqlButton"><Setter Property="IsVisible" Value="False"/></Style>
+  <Style Selector="#EditorWorkspaceGrid.compact #ConnectionBar Button.toolbar"><Setter Property="Padding" Value="5,3"/></Style>
   <Style Selector="#EditorWorkspaceGrid ComboBox"><Setter Property="MinHeight" Value="28"/><Setter Property="Padding" Value="7,3"/></Style>
   <Style Selector="#EditorWorkspaceGrid TextBox"><Setter Property="MinHeight" Value="28"/><Setter Property="Padding" Value="7,4"/></Style>
   <Style Selector="#TaskLogPanel /template/ ToggleButton"><Setter Property="Background" Value="{DynamicResource SubtleBackground}"/><Setter Property="Foreground" Value="{DynamicResource MutedText}"/><Setter Property="MinHeight" Value="26"/><Setter Property="Padding" Value="8,2"/></Style>
@@ -147,7 +167,7 @@
   <Style Selector="TextBox#ResultSearch">
    <Setter Property="Height" Value="28"/>
    <Setter Property="MinHeight" Value="28"/>
-   <Setter Property="CornerRadius" Value="14"/>
+   <Setter Property="CornerRadius" Value="4"/>
    <Setter Property="Padding" Value="5,0,10,0"/>
    <Setter Property="FontSize" Value="11.5"/>
    <Setter Property="VerticalContentAlignment" Value="Center"/>
@@ -220,6 +240,7 @@
        <MenuItem x:Name="FileNewQuery" Header="新建查询" Click="NewQuery"/>
        <MenuItem x:Name="FileOpenScript" Header="打开脚本" Click="OpenScript"/>
        <MenuItem x:Name="FileSaveScript" Header="保存脚本" Click="SaveScript"/>
+       <MenuItem x:Name="FileCloseQuery" Header="关闭当前标签" Click="CloseTab"/>
        <Separator/>
        <MenuItem x:Name="FileHistory" Header="查询历史" Click="ShowHistory"/>
        <MenuItem x:Name="FileBackup" Header="配置备份" Click="WorkspaceBackup"/>
@@ -233,9 +254,16 @@
        <MenuItem x:Name="QueryFormatMenuItem" Header="格式化 SQL" Click="FormatSql"/>
        <MenuItem x:Name="QueryCompletionMenuItem" Header="SQL 补全" Click="ShowCompletionMenu"/>
        <Separator/>
+       <MenuItem x:Name="ToolsExplain" Header="执行计划" Click="ExplainSql"/>
        <MenuItem x:Name="QueryExportMenuItem" Header="导出结果" Click="ExportResult"/>
       </MenuItem>
       <MenuItem Header="查看">
+       <MenuItem x:Name="ViewFindObjectMenuItem" Header="查找对象" Click="FindObject"/>
+       <MenuItem x:Name="ViewCatalogMenuItem" Header="表列表" Click="ShowCatalog"/>
+       <MenuItem x:Name="ViewRefreshMenuItem" Header="刷新" Click="RefreshFromMenu"/>
+       <MenuItem x:Name="ViewNextTab" Header="下一个标签" Click="NextTabFromMenu"/>
+       <MenuItem x:Name="ViewPreviousTab" Header="上一个标签" Click="PreviousTabFromMenu"/>
+       <Separator/>
        <MenuItem x:Name="ViewSidebarMenuItem" Header="显示 / 隐藏侧栏" Click="ToggleSidebar"/>
        <MenuItem x:Name="ViewEditorMenuItem" Header="展开 / 收起 SQL 编辑器" Click="ToggleEditor"/>
        <MenuItem x:Name="ViewLogsMenuItem" Header="显示 / 隐藏日志" Click="ToggleLogs"/>
@@ -246,9 +274,9 @@
       <MenuItem Header="工具">
        <MenuItem x:Name="ToolsCreateDatabase" Header="新建数据库" Click="CreateDatabase"/>
        <MenuItem x:Name="ToolsCreateTable" Header="新建表" Click="CreateTable"/>
+       <MenuItem x:Name="ToolsDesign" Header="设计当前表" Click="DesignCurrentTable"/>
        <Separator/>
        <MenuItem x:Name="ToolsTemplates" Header="SQL 模板" Click="ShowTemplates"/>
-       <MenuItem x:Name="ToolsExplain" Header="执行计划" Click="ExplainSql"/>
        <MenuItem x:Name="ToolsChart" Header="图表" Click="OpenChart"/>
        <MenuItem x:Name="ToolsDatabase" Header="数据库工具" Click="OpenDatabaseTools"/>
        <Separator/>
@@ -256,6 +284,7 @@
       </MenuItem>
       <MenuItem Header="帮助">
        <MenuItem x:Name="HelpUpdate" Header="检查更新" Click="CheckForUpdates"/>
+       <MenuItem x:Name="HelpShortcuts" Header="快捷键速查" Click="ShowShortcuts"/>
        <MenuItem x:Name="HelpAbout" Header="关于 DbPilot" Click="ShowAbout"/>
       </MenuItem>
      </Menu>
@@ -264,49 +293,49 @@
   </Border>
   <Border Grid.Row="1" Classes="appToolbar">
    <Grid ColumnDefinitions="*,Auto">
-    <StackPanel Orientation="Horizontal" Spacing="1">
-     <Button Classes="tool" Click="NewConnection" ToolTip.Tip="新建数据库连接">
-      <StackPanel Spacing="2"><Image Source="/Assets/Icons/electric_plug.png" Width="24" Height="24" HorizontalAlignment="Center"/><TextBlock Text="连接"/></StackPanel>
+    <StackPanel Orientation="Horizontal" Spacing="2">
+     <Button x:Name="NewConnectionButton" Classes="tool" Click="NewConnection" ToolTip.Tip="配置数据库连接">
+      <StackPanel Spacing="3"><Canvas Width="24" Height="24" HorizontalAlignment="Center"><Path Data="M3 6C3 1 18 1 18 6V12M3 6V17C3 19 7 21 11 21M3 6C3 11 18 11 18 6M3 11C3 14 9 15 12 14" Stroke="{DynamicResource AccentBrush}" Fill="Transparent" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/><Path Data="M18 13V22M13.5 17.5H22.5" Stroke="{DynamicResource ActionGreen}" Fill="Transparent" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/></Canvas><TextBlock Text="新建连接"/></StackPanel>
      </Button>
-     <Button Classes="tool" x:Name="ShowTablesButton" Click="ShowCatalog" ToolTip.Tip="浏览当前数据库的表">
-      <StackPanel Spacing="2"><Image Source="/Assets/Icons/file_cabinet.png" Width="24" Height="24" HorizontalAlignment="Center"/><TextBlock Text="表"/></StackPanel>
+     <Button x:Name="ShowTablesButton" Classes="tool" Click="ShowCatalog" ToolTip.Tip="浏览数据库对象">
+      <StackPanel Spacing="3"><Canvas Width="24" Height="24" HorizontalAlignment="Center"><Path Data="M3 4H21V20H3Z" Stroke="{DynamicResource AccentBrush}" Fill="{DynamicResource AccentSoftBackground}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/><Path Data="M3 9H21M3 14.5H21M9 9V20M15 9V20" Stroke="{DynamicResource AccentBrush}" Fill="Transparent" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/></Canvas><TextBlock Text="表列表"/></StackPanel>
      </Button>
-     <Button Classes="tool" x:Name="NewQueryButton" Click="NewQuery" ToolTip.Tip="新建查询">
-      <StackPanel Spacing="2"><Image Source="/Assets/Icons/memo.png" Width="24" Height="24" HorizontalAlignment="Center"/><TextBlock Text="新建查询"/></StackPanel>
-     </Button>
-     <Border Classes="toolSeparator"/>
-     <Button Classes="tool" x:Name="ExecuteSqlButton" Click="RunSql" ToolTip.Tip="执行选中 SQL；未选中时执行整个脚本">
-      <StackPanel Spacing="2"><Image Source="/Assets/Icons/play.png" Width="24" Height="24" HorizontalAlignment="Center"/><TextBlock Text="执行"/></StackPanel>
-     </Button>
-     <Button Classes="tool" x:Name="StopSqlButton" Click="StopSql" ToolTip.Tip="终止当前任务">
-      <StackPanel Spacing="2"><Image Source="/Assets/Icons/stop.png" Width="24" Height="24" HorizontalAlignment="Center"/><TextBlock Text="终止"/></StackPanel>
-     </Button>
-     <Button Classes="tool" x:Name="FormatSqlButton" Click="FormatSql" ToolTip.Tip="格式化 SQL">
-      <StackPanel Spacing="2"><Image Source="/Assets/Icons/magic_wand.png" Width="24" Height="24" HorizontalAlignment="Center"/><TextBlock Text="格式化"/></StackPanel>
-     </Button>
-     <Button Classes="tool" x:Name="SaveScriptButton" Click="SaveScript" ToolTip.Tip="保存 SQL">
-      <StackPanel Spacing="2"><Image Source="/Assets/Icons/floppy_disk.png" Width="24" Height="24" HorizontalAlignment="Center"/><TextBlock Text="保存"/></StackPanel>
-     </Button>
-     <Button Classes="tool" x:Name="ExportResultButton" Click="ExportResult" ToolTip.Tip="导出查询结果">
-      <StackPanel Spacing="2"><Image Source="/Assets/Icons/outbox_tray.png" Width="24" Height="24" HorizontalAlignment="Center"/><TextBlock Text="导出"/></StackPanel>
+     <Button x:Name="NewQueryButton" Classes="tool" Click="NewQuery" ToolTip.Tip="新建 SQL 查询">
+      <StackPanel Spacing="3"><Canvas Width="24" Height="24" HorizontalAlignment="Center"><Path Data="M5 2.5H15L20 7.5V21.5H5Z M15 3V8H20" Stroke="{DynamicResource AccentBrush}" Fill="{DynamicResource AccentSoftBackground}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/><Path Data="M8.5 11L11.5 14L8.5 17M13.5 17H16.5" Stroke="{DynamicResource ActionGreen}" Fill="Transparent" StrokeThickness="1.9" StrokeLineCap="Round" StrokeJoin="Round"/></Canvas><TextBlock Text="新建查询"/></StackPanel>
      </Button>
      <Border Classes="toolSeparator"/>
-     <Button Classes="tool" x:Name="SidebarToggleButton" Click="ToggleSidebar" ToolTip.Tip="显示或隐藏连接侧栏">
-      <StackPanel Spacing="2"><Image Source="/Assets/Icons/card_index_dividers.png" Width="24" Height="24" HorizontalAlignment="Center"/><TextBlock Text="侧栏"/></StackPanel>
+     <Button x:Name="OpenScriptButton" Classes="tool" Click="OpenScript" ToolTip.Tip="打开 SQL 脚本">
+      <StackPanel Spacing="3"><Canvas Width="24" Height="24" HorizontalAlignment="Center"><Path Data="M2 18V5H9L11.5 8H20V11M2 19H19L22 11H5Z" Stroke="{DynamicResource ActionAmber}" Fill="{DynamicResource FolderFill}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/></Canvas><TextBlock Text="打开脚本"/></StackPanel>
      </Button>
-     <Button Classes="tool" x:Name="EditorToggleButton" Click="ToggleEditor" ToolTip.Tip="展开或收起 SQL 编辑器">
-      <StackPanel Spacing="2"><Image Source="/Assets/Icons/up_down_arrow.png" Width="24" Height="24" HorizontalAlignment="Center"/><TextBlock x:Name="EditorToggleLabel" Text="收起 SQL"/></StackPanel>
+     <Button x:Name="SaveScriptButton" Classes="tool" Click="SaveScript" ToolTip.Tip="保存 SQL 脚本">
+      <StackPanel Spacing="3"><Canvas Width="24" Height="24" HorizontalAlignment="Center"><Path Data="M4 3H17L21 7V21H4Z" Stroke="{DynamicResource AccentBrush}" Fill="{DynamicResource AccentSoftBackground}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/><Path Data="M8 3V9H16V3M8 21V14H17V21M13 5V7" Stroke="{DynamicResource AccentBrush}" Fill="Transparent" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/></Canvas><TextBlock Text="保存"/></StackPanel>
      </Button>
-     <Button Classes="tool" x:Name="FocusModeButton" Click="ToggleFocusMode" ToolTip.Tip="隐藏侧栏、SQL 编辑器与日志，将空间留给表数据">
-      <StackPanel Spacing="2"><Image Source="/Assets/Icons/bullseye.png" Width="24" Height="24" HorizontalAlignment="Center"/><TextBlock x:Name="FocusModeLabel" Text="专注模式"/></StackPanel>
+     <Button x:Name="HistoryButton" Classes="tool" Click="ShowHistory" ToolTip.Tip="查询历史">
+      <StackPanel Spacing="3"><Canvas Width="24" Height="24" HorizontalAlignment="Center"><Path Data="M3 10A9 9 0 1 1 4 16M2.5 4.5V10H8" Stroke="{DynamicResource AccentBrush}" Fill="Transparent" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/><Path Data="M12 7V12L16 14" Stroke="{DynamicResource ActionAmber}" Fill="Transparent" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/></Canvas><TextBlock Text="历史"/></StackPanel>
+     </Button>
+     <Border Classes="toolSeparator"/>
+     <Button x:Name="ExportResultButton" Classes="tool" Click="ExportResult" ToolTip.Tip="导出当前结果">
+      <StackPanel Spacing="3"><Canvas Width="24" Height="24" HorizontalAlignment="Center"><Path Data="M13 4H3V20H20V13M3 9H10M8 9V20M3 14H11" Stroke="{DynamicResource ActionGreen}" Fill="Transparent" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/><Path Data="M13 11L21 3M15 3H21V9" Stroke="{DynamicResource AccentBrush}" Fill="Transparent" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/></Canvas><TextBlock Text="导出结果"/></StackPanel>
+     </Button>
+     <Button x:Name="ChartButton" Classes="tool" Click="OpenChart" ToolTip.Tip="从当前结果创建图表">
+      <StackPanel Spacing="3"><Canvas Width="24" Height="24" HorizontalAlignment="Center"><Path Data="M3 3V21H22" Stroke="{DynamicResource MutedText}" Fill="Transparent" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/><Path Data="M8 17V12" Stroke="{DynamicResource AccentBrush}" Fill="Transparent" StrokeThickness="3.4" StrokeLineCap="Round" StrokeJoin="Round"/><Path Data="M13.5 17V5" Stroke="{DynamicResource ActionGreen}" Fill="Transparent" StrokeThickness="3.4" StrokeLineCap="Round" StrokeJoin="Round"/><Path Data="M19 17V9" Stroke="{DynamicResource ActionAmber}" Fill="Transparent" StrokeThickness="3.4" StrokeLineCap="Round" StrokeJoin="Round"/></Canvas><TextBlock Text="图表"/></StackPanel>
+     </Button>
+     <Button x:Name="DatabaseToolsButton" Classes="tool" Click="OpenDatabaseTools" ToolTip.Tip="导入、迁移、备份和恢复">
+      <StackPanel Spacing="3"><Canvas Width="24" Height="24" HorizontalAlignment="Center"><Path Data="M3 6C3 1 17 1 17 6S3 11 3 6V17C3 19 6 20 9 20M3 11C3 14 8 15 11 14M17 6V8" Stroke="{DynamicResource AccentBrush}" Fill="Transparent" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/><Path Data="M13 20L17 16C14 12 19 9 20 10L18 12L20 14L22 12C23 15 21 18 18.5 17.5L15 21Z" Stroke="{DynamicResource ActionAmber}" Fill="Transparent" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/></Canvas><TextBlock Text="数据库工具"/></StackPanel>
      </Button>
     </StackPanel>
-    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="8,0,0,0">
-     <Button Classes="toolbar" Click="ShowSettings" ToolTip.Tip="设置">
-      <StackPanel Orientation="Horizontal" Spacing="6">
-       <Path Data="{StaticResource IconObject}" Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource IconMutedBrush}" StrokeThickness="1.4" StrokeJoin="Round"/>
-       <TextBlock Text="设置" FontSize="11" VerticalAlignment="Center"/>
-      </StackPanel>
+    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="1" VerticalAlignment="Center">
+     <Button x:Name="SidebarToggleButton" Classes="tool" Click="ToggleSidebar" ToolTip.Tip="显示或隐藏连接树">
+      <StackPanel Spacing="3"><Canvas Width="24" Height="24" HorizontalAlignment="Center"><Path Data="M3 4H21V20H3Z M10 4V20" Stroke="{DynamicResource MutedText}" Fill="Transparent" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/><Path Data="M5.5 8H7.5M5.5 12H7.5" Stroke="{DynamicResource AccentBrush}" Fill="Transparent" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/></Canvas><TextBlock Text="侧栏"/></StackPanel>
+     </Button>
+     <Button x:Name="EditorToggleButton" Classes="tool" Click="ToggleEditor" ToolTip.Tip="显示或隐藏 SQL 编辑器">
+      <StackPanel Spacing="3"><Canvas Width="24" Height="24" HorizontalAlignment="Center"><Path Data="M3 4H21V20H3Z M3 14H21" Stroke="{DynamicResource MutedText}" Fill="Transparent" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/><Path Data="M7 7L9 9L7 11M12 11H15" Stroke="{DynamicResource AccentBrush}" Fill="Transparent" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/></Canvas><TextBlock x:Name="EditorToggleLabel" Text="展开 SQL"/></StackPanel>
+     </Button>
+     <Button x:Name="FocusModeButton" Classes="tool" Click="ToggleFocusMode" ToolTip.Tip="专注模式">
+      <StackPanel Spacing="3"><Canvas Width="24" Height="24" HorizontalAlignment="Center"><Path Data="M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15" Stroke="{DynamicResource MutedText}" Fill="Transparent" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/><Path Data="M9 9H15V15H9Z" Stroke="{DynamicResource AccentBrush}" Fill="{DynamicResource AccentSoftBackground}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/></Canvas><TextBlock x:Name="FocusModeLabel" Text="专注"/></StackPanel>
+     </Button>
+     <Button x:Name="SettingsButton" Classes="tool" Click="ShowSettings" ToolTip.Tip="工作台设置">
+      <StackPanel Spacing="3"><Canvas Width="24" Height="24" HorizontalAlignment="Center"><Path Data="M4 6H20M4 12H20M4 18H20" Stroke="{DynamicResource MutedText}" Fill="Transparent" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/><Path Data="M7 4V8M16 10V14M10 16V20" Stroke="{DynamicResource AccentBrush}" Fill="Transparent" StrokeThickness="3" StrokeLineCap="Round" StrokeJoin="Round"/></Canvas><TextBlock Text="设置"/></StackPanel>
      </Button>
     </StackPanel>
    </Grid>
@@ -317,7 +346,7 @@
      <Grid ColumnDefinitions="*,Auto,Auto" Height="26" Margin="2,0,0,0">
       <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
        <Path Data="{StaticResource IconDatabase}" Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource IconMutedBrush}" StrokeThickness="1.4" StrokeLineCap="Round"/>
-       <TextBlock Text="我的连接" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource WorkspaceText}" VerticalAlignment="Center"/>
+       <TextBlock Text="连接" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource WorkspaceText}" VerticalAlignment="Center"/>
        <Border Background="{DynamicResource AccentSoftBackground}" CornerRadius="8" Padding="6,0" VerticalAlignment="Center">
         <TextBlock Text="{Binding Connections.Count}" FontSize="10" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" VerticalAlignment="Center"/>
        </Border>
@@ -329,12 +358,17 @@
        <Path Data="{StaticResource IconRefresh}" Width="13" Height="13" Stretch="Uniform" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"/>
       </Button>
      </Grid>
-     <TextBox Grid.Row="1" x:Name="ObjectFilter" Watermark="搜索连接或对象" TextChanged="FilterObjects" Margin="0,8,0,6">
+     <TextBox Grid.Row="1" x:Name="ObjectFilter" Watermark="查找连接、库或表" TextChanged="FilterObjects" KeyDown="ObjectSearchKeys" Margin="0,8,0,6">
       <TextBox.InnerLeftContent>
        <Path Data="{StaticResource IconSearch}" Width="12" Height="12" Margin="7,0,0,0" Stretch="Uniform" Stroke="{DynamicResource IconMutedBrush}" StrokeThickness="1.5" StrokeLineCap="Round"/>
       </TextBox.InnerLeftContent>
+      <TextBox.InnerRightContent>
+       <Button x:Name="ClearObjectSearch" Classes="sidebarIcon" IsVisible="False" Click="ResetObjectSearch" ToolTip.Tip="清空搜索 (Esc)">
+        <Path Data="{StaticResource IconClose}" Width="10" Height="10" Stretch="Uniform" StrokeThickness="1.5" StrokeLineCap="Round"/>
+       </Button>
+      </TextBox.InnerRightContent>
      </TextBox>
-     <TreeView Grid.Row="2" x:Name="ObjectTree" ItemsSource="{Binding Nodes}" Tapped="TapNode" PointerPressed="TreePointerPressed">
+     <TreeView Grid.Row="2" x:Name="ObjectTree" KeyDown="ObjectTreeKeys" ItemsSource="{Binding Nodes}" Tapped="TapNode" PointerPressed="TreePointerPressed">
       <TreeView.Styles><Style Selector="TreeViewItem"><Setter Property="IsVisible" Value="{Binding Visible}"/></Style></TreeView.Styles>
       <TreeView.ItemTemplate>
        <TreeDataTemplate DataType="m:ObjectNode" ItemsSource="{Binding Children}">
@@ -344,8 +378,8 @@
            <Path Data="{StaticResource IconDatabase}" Width="11" Height="11" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="White" StrokeThickness="1.5" StrokeLineCap="Round"/>
           </Border>
           <Path IsVisible="{Binding IsDatabase}" Data="{StaticResource IconDatabase}" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource IconMutedBrush}" StrokeThickness="1.4" StrokeLineCap="Round"/>
-          <Path IsVisible="{Binding IsCategory}" Data="{StaticResource IconFolder}" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource IconMutedBrush}" StrokeThickness="1.4" StrokeJoin="Round"/>
-          <Path IsVisible="{Binding IsTable}" Data="{StaticResource IconTable}" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource IconMutedBrush}" StrokeThickness="1.3" StrokeJoin="Round"/>
+          <Path IsVisible="{Binding IsCategory}" Data="{StaticResource IconFolder}" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource ActionAmber}" Fill="{DynamicResource FolderFill}" StrokeThickness="1.4" StrokeJoin="Round"/>
+          <Path IsVisible="{Binding IsTable}" Data="{StaticResource IconTable}" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.3" StrokeJoin="Round"/>
           <Path IsVisible="{Binding IsView}" Data="{StaticResource IconView}" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource IconMutedBrush}" StrokeThickness="1.3"/>
           <Path IsVisible="{Binding IsOtherObject}" Data="{StaticResource IconObject}" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource IconMutedBrush}" StrokeThickness="1.3" StrokeJoin="Round"/>
           <Path IsVisible="{Binding IsColumn}" Data="{StaticResource IconColumn}" Width="13" Height="13" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource IconMutedBrush}" StrokeThickness="1.2" StrokeJoin="Round"/>
@@ -366,38 +400,94 @@
       <TextBlock Text="新建一个连接开始管理数据库" FontSize="11" Foreground="{DynamicResource MutedText}" TextAlignment="Center" TextWrapping="Wrap" HorizontalAlignment="Center"/>
       <Button Content="新建连接" Click="NewConnection" Classes="primary" FontSize="11" Padding="14,4" HorizontalAlignment="Center" Margin="0,3,0,0"/>
      </StackPanel>
-     <TextBlock Grid.Row="3" Text="双击对象打开数据 · 右键查看更多操作" FontSize="10.5" Foreground="{DynamicResource MutedText}" Opacity="0.75" TextTrimming="CharacterEllipsis" Margin="2,6,0,0"/>
+     <Grid x:Name="ObjectSearchPanel" Grid.Row="2" Background="{DynamicResource SidebarBackground}" IsVisible="False" RowDefinitions="Auto,*">
+      <TextBlock x:Name="ObjectMatchCount" Classes="hint" Margin="3,3,0,6"/>
+      <ListBox x:Name="ObjectMatches" Grid.Row="1" Classes="flat" Tapped="ChooseObjectMatch" KeyDown="ObjectSearchKeys" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+       <ListBox.ItemTemplate>
+        <DataTemplate>
+         <StackPanel Spacing="2" Margin="2,3" ToolTip.Tip="{Binding Path}">
+          <TextBlock Text="{Binding Node.Label}" FontSize="12.5" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Text="{Binding Path}" FontSize="11" Foreground="{DynamicResource MutedText}" TextTrimming="CharacterEllipsis"/>
+         </StackPanel>
+        </DataTemplate>
+       </ListBox.ItemTemplate>
+      </ListBox>
+     </Grid>
+     <TextBlock Grid.Row="3" Text="单击表名打开数据 · 右键查看更多操作" FontSize="10.5" Foreground="{DynamicResource MutedText}" Opacity="0.75" TextTrimming="CharacterEllipsis" Margin="2,6,0,0"/>
     </Grid>
    </Border>
-   <GridSplitter x:Name="SidebarSplitter" Grid.Column="1" Background="Transparent" ResizeDirection="Columns"/>
-   <Grid Grid.Column="2" RowDefinitions="Auto,Auto,1*,4,2*,Auto" Margin="8,6,8,6" x:Name="EditorWorkspaceGrid">
-    <Grid x:Name="ConnectionBar" Grid.Row="0" Margin="0,0,0,6">
-     <Border Classes="pane" Padding="8,4">
-     <Grid ColumnDefinitions="*,Auto">
-      <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-       <TextBlock Text="连接" FontSize="11" Foreground="{DynamicResource MutedText}" VerticalAlignment="Center"/>
-       <ComboBox x:Name="ConnectionPicker" Width="190" ItemsSource="{Binding Connections}" SelectedItem="{Binding Connection, Mode=TwoWay}" SelectionChanged="ChangeConnection"/>
-       <Border Width="1" Height="18" Background="{DynamicResource WorkspaceBorder}" Margin="3,0"/>
-       <TextBlock Text="数据库" FontSize="11" Foreground="{DynamicResource MutedText}" VerticalAlignment="Center"/>
-       <ComboBox x:Name="DatabasePicker" Width="170" PlaceholderText="选择数据库" SelectionChanged="ChangeDatabase"/>
-       <Button Classes="icon" Click="ReloadDatabases" ToolTip.Tip="刷新数据库列表">
-        <Path Data="{StaticResource IconRefresh}" Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource IconMutedBrush}" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"/>
-       </Button>
-      </StackPanel>
-      <Border Grid.Column="1" Background="{DynamicResource SubtleBackground}" CornerRadius="10" Padding="9,2" VerticalAlignment="Center">
-       <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-        <Ellipse Width="6" Height="6" Fill="{DynamicResource StatusAccent}" VerticalAlignment="Center"/>
-        <TextBlock Text="{Binding ConnectionStatus}" VerticalAlignment="Center" Foreground="{DynamicResource MutedText}" FontSize="11" MaxWidth="260" TextTrimming="CharacterEllipsis"/>
+   <GridSplitter x:Name="SidebarSplitter" Grid.Column="1" Background="{DynamicResource SidebarBackground}" ResizeDirection="Columns"/>
+   <Grid Grid.Column="2" RowDefinitions="Auto,Auto,1*,4,2*,Auto" Margin="0" Background="{DynamicResource PanelBackground}" x:Name="EditorWorkspaceGrid">
+    <Grid x:Name="ConnectionBar" Grid.Row="1">
+     <Border Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource WorkspaceBorder}" BorderThickness="0,0,0,1" Padding="9,5">
+      <DockPanel>
+       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="3" Margin="8,0,0,0">
+        <StackPanel x:Name="QueryActions" Orientation="Horizontal" Spacing="3">
+         <Button x:Name="ExecuteSqlButton" Classes="toolbar" Click="RunSql">
+          <StackPanel Orientation="Horizontal" Spacing="6"><Path Data="M2 1L14 8L2 15Z" Fill="{DynamicResource ActionGreen}" Width="12" Height="14" VerticalAlignment="Center" Stretch="Uniform"/><TextBlock Text="运行全部"/></StackPanel>
+         </Button>
+         <Button x:Name="ExecuteFragmentButton" Classes="toolbar" Click="RunFragment">
+          <StackPanel Orientation="Horizontal" Spacing="5"><Path Data="{StaticResource IconBolt}" Width="12" Height="15" Stretch="Uniform" Stroke="{DynamicResource ActionAmber}" StrokeThickness="1.6" StrokeJoin="Round" VerticalAlignment="Center"/><TextBlock x:Name="FragmentLabel" Text="运行当前"/></StackPanel>
+         </Button>
+         <Button x:Name="FormatSqlButton" Classes="toolbar" Click="FormatSql">
+          <StackPanel Orientation="Horizontal" Spacing="5"><Path Data="M2 3H18M6 8H15M6 13H18M2 18H12" Stretch="Uniform" Width="14" Height="13" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" VerticalAlignment="Center"/><TextBlock Classes="secondaryLabel" Text="格式化"/></StackPanel>
+         </Button>
+         <Button x:Name="SuggestSqlButton" Classes="toolbar" Click="ShowCompletionMenu">
+          <StackPanel Orientation="Horizontal" Spacing="5"><Path Data="M7 4L2 10L7 16M13 4L18 10L13 16M12 1L8 19" Width="15" Height="15" Stretch="Uniform" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/><TextBlock Classes="secondaryLabel" Text="补全"/></StackPanel>
+         </Button>
+         <Button x:Name="EditorFontButton" Classes="toolbar" ToolTip.Tip="SQL 字号与编辑器设置">
+          <Button.Flyout>
+           <Flyout>
+            <StackPanel Spacing="10">
+             <TextBlock Text="SQL 字号" FontWeight="SemiBold"/>
+             <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button x:Name="FontSmaller" Content="−" Click="ChangeSqlSize" ToolTip.Tip="缩小"/>
+              <TextBlock x:Name="EditorSizeLabel" VerticalAlignment="Center" TextAlignment="Center" Width="36"/>
+              <Button x:Name="FontLarger" Content="＋" Click="ChangeSqlSize" ToolTip.Tip="放大"/>
+              <Button Content="默认" Click="ChangeSqlSize"/>
+             </StackPanel>
+             <Button Content="字体与智能补全…" Click="EditorPreferences" HorizontalAlignment="Stretch"/>
+            </StackPanel>
+           </Flyout>
+          </Button.Flyout>
+         </Button>
+        </StackPanel>
+        <StackPanel x:Name="TableActions" IsVisible="False" Orientation="Horizontal" Spacing="3">
+         <Button x:Name="StructureButton" Classes="toolbar" Click="ActiveTableStructure" ToolTip.Tip="查看当前表的字段、索引和建表语句">
+          <StackPanel Orientation="Horizontal" Spacing="5"><Path Data="{StaticResource IconColumn}" Stretch="Uniform" Width="14" Height="14" VerticalAlignment="Center" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5"/><TextBlock Text="表结构"/></StackPanel>
+         </Button>
+         <Button x:Name="FilterTableButton" Classes="toolbar" Click="FocusFilter">
+          <StackPanel Orientation="Horizontal" Spacing="5"><Path Data="{StaticResource IconFilter}" Stretch="Uniform" Width="14" Height="14" VerticalAlignment="Center" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" StrokeJoin="Round"/><TextBlock Text="筛选"/></StackPanel>
+         </Button>
+         <Button x:Name="RefreshPageButton" Classes="toolbar" Click="RefreshPage">
+          <StackPanel Orientation="Horizontal" Spacing="5"><Path Data="{StaticResource IconRefresh}" Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource ActionGreen}" StrokeThickness="1.5" VerticalAlignment="Center" StrokeLineCap="Round"/><TextBlock Text="刷新"/></StackPanel>
+         </Button>
+        </StackPanel>
+        <Button x:Name="StopSqlButton" Classes="toolbar" Click="StopSql">
+         <StackPanel Orientation="Horizontal" Spacing="6"><Border Classes="stopIcon" Background="{DynamicResource DangerBrush}" CornerRadius="1" Width="10" Height="10" VerticalAlignment="Center"/><TextBlock Classes="secondaryLabel" Text="停止"/></StackPanel>
+        </Button>
        </StackPanel>
-      </Border>
-     </Grid>
+       <Grid>
+       <Grid ColumnDefinitions="Auto,1.15*,Auto,1*,Auto" MaxWidth="464" HorizontalAlignment="Left" Width="{Binding $parent[Grid].Bounds.Width}">
+        <Ellipse x:Name="ConnectionDot" Width="8" Height="8" Margin="2,0,7,0" ToolTip.Tip="{Binding ConnectionStatus}" VerticalAlignment="Center" Fill="{DynamicResource IconMutedBrush}"/>
+        <ComboBox Grid.Column="1" x:Name="ConnectionPicker" PlaceholderText="选择连接" HorizontalAlignment="Stretch" ToolTip.Tip="{Binding Connection}" ItemsSource="{Binding Connections}" SelectedItem="{Binding Connection, Mode=TwoWay}" SelectionChanged="ChangeConnection">
+         <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/></DataTemplate></ComboBox.ItemTemplate>
+        </ComboBox>
+        <Path Grid.Column="2" Data="{StaticResource IconDatabase}" Margin="12,0,6,0" Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" VerticalAlignment="Center"/>
+        <ComboBox Grid.Column="3" x:Name="DatabasePicker" PlaceholderText="选择数据库" HorizontalAlignment="Stretch" SelectionChanged="ChangeDatabase"/>
+        <Button Grid.Column="4" Classes="icon" Click="ReloadDatabases" Margin="3,0,0,0" ToolTip.Tip="刷新数据库列表">
+         <Path Data="{StaticResource IconRefresh}" Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource IconMutedBrush}" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"/>
+        </Button>
+       </Grid>
+       </Grid>
+      </DockPanel>
      </Border>
     </Grid>
-    <Grid Grid.Row="1" x:Name="QueryBar" ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,5">
-     <Border Background="{DynamicResource ChipBackground}" BorderBrush="{DynamicResource WorkspaceBorder}" BorderThickness="1" CornerRadius="6" Padding="2" VerticalAlignment="Bottom" Margin="0,0,8,0">
-      <TabStrip x:Name="WorkspaceModeTabs" SelectedIndex="1" SelectionChanged="ChangeWorkspaceMode" MinHeight="26"><TabStripItem Content="数据表" Padding="12,3" MinHeight="26"/><TabStripItem Content="SQL 查询" Padding="12,3" MinHeight="26"/></TabStrip>
+    <Grid Grid.Row="0" x:Name="QueryBar" ColumnDefinitions="Auto,*,Auto" Background="{DynamicResource TabBarBackground}" Height="38">
+     <Border BorderBrush="{DynamicResource WorkspaceBorder}" BorderThickness="0,0,1,0" Padding="4,0" Margin="0,4,5,4">
+      <TabStrip x:Name="WorkspaceModeTabs" SelectedIndex="1" SelectionChanged="ChangeWorkspaceMode" VerticalAlignment="Center" MinHeight="26"><TabStripItem Content="表列表" Padding="10,3" MinHeight="26"/><TabStripItem x:Name="ActiveMode" Content="SQL 查询" Padding="10,3" MinHeight="26"/></TabStrip>
      </Border>
-     <ListBox Grid.Column="1" x:Name="QueryTabs" ItemsSource="{Binding Tabs}" SelectedItem="{Binding Tab, Mode=TwoWay}" SelectionChanged="ChangeTab" Height="34" MinHeight="0" FontSize="11.5" DragDrop.AllowDrop="True" PointerPressed="TabsPointerPressed" PointerMoved="TabsPointerMoved" VerticalAlignment="Bottom">
+     <ListBox Grid.Column="1" x:Name="QueryTabs" ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.VerticalScrollBarVisibility="Disabled" ItemsSource="{Binding Tabs}" SelectedItem="{Binding Tab, Mode=TwoWay}" SelectionChanged="ChangeTab" Height="35" MinHeight="0" FontSize="12" DragDrop.AllowDrop="True" PointerPressed="TabsPointerPressed" PointerMoved="TabsPointerMoved" VerticalAlignment="Bottom">
       <ListBox.ContextMenu>
        <ContextMenu>
         <MenuItem Header="关闭" Click="CloseTab"/>
@@ -428,17 +518,35 @@
        </DataTemplate>
       </ListBox.ItemTemplate>
      </ListBox>
-     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Bottom">
+     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" Margin="0,0,6,0">
       <Button Classes="icon" x:Name="NewQueryTabButton" Click="NewQuery" ToolTip.Tip="新建查询页" Margin="4,0,0,0">
        <Path Data="{StaticResource IconPlus}" Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource MutedText}" StrokeThickness="1.6" StrokeLineCap="Round"/>
       </Button>
-      <Button Classes="icon" Click="CloseTab" ToolTip.Tip="关闭当前查询">
-       <Path Data="{StaticResource IconClose}" Width="11" Height="11" Stretch="Uniform" Stroke="{DynamicResource MutedText}" StrokeThickness="1.6" StrokeLineCap="Round"/>
+      <Button Classes="icon" x:Name="AllTabsButton" ToolTip.Tip="查找已打开的标签">
+       <Button.Flyout>
+        <Flyout Placement="BottomEdgeAlignedRight" Opened="TabListOpened">
+         <StackPanel Width="328" Spacing="7" KeyDown="TabListKeys">
+          <TextBox x:Name="TabSearch" Watermark="搜索标签、连接或数据库" TextChanged="FilterTabList"/>
+          <ListBox x:Name="OpenTabsList" MaxHeight="330" Tapped="ActivateListedTab">
+           <ListBox.ItemTemplate>
+            <DataTemplate>
+             <StackPanel Spacing="2" Margin="2,2">
+              <TextBlock Text="{Binding DisplayTitle}" FontSize="13" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Text="{Binding ContextLabel}" FontSize="11" Foreground="{DynamicResource MutedText}" TextTrimming="CharacterEllipsis"/>
+             </StackPanel>
+            </DataTemplate>
+           </ListBox.ItemTemplate>
+          </ListBox>
+          <TextBlock x:Name="NoTabMatches" Text="没有匹配的标签" Classes="hint" HorizontalAlignment="Center"/>
+         </StackPanel>
+        </Flyout>
+       </Button.Flyout>
+       <Path Data="{StaticResource IconChevronDown}" Width="13" Height="11" Stretch="Uniform" Stroke="{DynamicResource MutedText}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/>
       </Button>
      </StackPanel>
     </Grid>
-    <Border x:Name="EditorPane" Grid.Row="2" Background="{DynamicResource PanelBackground}" CornerRadius="4" BorderBrush="{DynamicResource WorkspaceBorder}" BorderThickness="1" ClipToBounds="True" Margin="0,0,0,0">
-     <edit:TextEditor x:Name="SqlEditor" ShowLineNumbers="True" FontFamily="Cascadia Code,Consolas,monospace" FontSize="14" Background="Transparent" Padding="4,4,0,0">
+    <Border x:Name="EditorPane" Grid.Row="2" Background="{DynamicResource PanelBackground}" CornerRadius="0" BorderBrush="{DynamicResource WorkspaceBorder}" BorderThickness="0" ClipToBounds="True">
+     <edit:TextEditor x:Name="SqlEditor" ShowLineNumbers="True" FontSize="15" Background="Transparent" Padding="14,12,8,8">
       <edit:TextEditor.ContextMenu>
        <ContextMenu>
         <MenuItem x:Name="ExecuteEditorSqlMenu" Header="执行 SQL" Click="RunSql"/>
@@ -446,77 +554,109 @@
         <MenuItem x:Name="ExecuteCurrentEditorSqlMenu" Header="执行当前语句" Click="RunCurrentStatement"/>
         <Separator/>
         <MenuItem x:Name="FormatEditorSqlMenu" Header="格式化 SQL" Click="FormatSql"/>
+        <MenuItem x:Name="SuggestEditorSqlMenu" Header="智能补全" Click="ShowCompletionMenu"/>
+        <MenuItem Header="字体与智能补全…" Click="EditorPreferences"/>
        </ContextMenu>
       </edit:TextEditor.ContextMenu>
      </edit:TextEditor>
     </Border>
     <GridSplitter x:Name="EditorSplitter" Grid.Row="3" ResizeDirection="Rows" HorizontalAlignment="Stretch" Background="{DynamicResource WorkspaceBorder}"/>
     <Grid Grid.Row="4" x:Name="ResultsPane" RowDefinitions="Auto,Auto,*,Auto">
-     <Border Classes="pane" BorderThickness="1" Padding="8,4" Margin="0,5,0,0">
-      <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+     <Border Classes="pane" Background="{DynamicResource SubtleBackground}" BorderThickness="0,0,0,1" CornerRadius="0" Padding="10,4">
+      <Grid ColumnDefinitions="Auto,*,Auto">
        <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
         <Path Data="{StaticResource IconTable}" Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource IconMutedBrush}" StrokeThickness="1.3" StrokeJoin="Round"/>
-        <TextBlock Text="结果" FontWeight="SemiBold" VerticalAlignment="Center"/>
-        <ComboBox x:Name="ResultPicker" MinWidth="180" SelectionChanged="ChangeResult"/>
+        <TextBlock x:Name="ResultCaption" MaxWidth="154" TextTrimming="CharacterEllipsis" Text="结果" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        <ComboBox x:Name="ResultPicker" MinWidth="156" SelectionChanged="ChangeResult"/>
        </StackPanel>
-       <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" Margin="12,0,8,0">
-        <TextBox x:Name="ResultSearch" Width="240" Watermark="在结果中搜索（空格分隔多个关键词）" TextChanged="ResultSearchChanged" KeyDown="ResultSearchKeyDown">
+       <DockPanel Grid.Column="1" MaxWidth="252" HorizontalAlignment="Right" Margin="8,0">
+        <Button DockPanel.Dock="Right" x:Name="ClearResultSearchButton" Classes="icon" Click="ClearResultSearch" ToolTip.Tip="清除结果内筛选" IsVisible="False">
+         <Path Data="{StaticResource IconClose}" Width="10" Height="10" Stretch="Uniform" Stroke="{DynamicResource MutedText}" StrokeThickness="1.6" StrokeLineCap="Round"/>
+        </Button>
+        <TextBox x:Name="ResultSearch" MaxWidth="214" HorizontalAlignment="Stretch" Watermark="搜索结果（空格分隔关键词）" TextChanging="ResultSearchChanged" KeyDown="ResultSearchKeyDown">
          <TextBox.InnerLeftContent>
           <Path Data="{StaticResource IconSearch}" Width="12" Height="12" Margin="9,0,0,0" Stretch="Uniform" Stroke="{DynamicResource IconMutedBrush}" StrokeThickness="1.5" StrokeLineCap="Round"/>
          </TextBox.InnerLeftContent>
         </TextBox>
-        <Button x:Name="ClearResultSearchButton" Classes="icon" Click="ClearResultSearch" ToolTip.Tip="清除结果内筛选" IsVisible="False">
-         <Path Data="{StaticResource IconClose}" Width="10" Height="10" Stretch="Uniform" Stroke="{DynamicResource MutedText}" StrokeThickness="1.6" StrokeLineCap="Round"/>
+       </DockPanel>
+       <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
+        <Button Classes="icon" x:Name="ColumnSizeButton" Click="SizeColumns" ToolTip.Tip="根据当前结果自动调整列宽">
+         <Path Data="M2 3V21M22 3V21M5 12H19M9 8L5 12L9 16M15 8L19 12L15 16" Width="16" Height="15" Stretch="Uniform" Stroke="{DynamicResource IconMutedBrush}" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"/>
         </Button>
-       </StackPanel>
-       <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4">
         <Button Classes="icon" Click="ViewCell" ToolTip.Tip="查看字段详情">
          <Path Data="{StaticResource IconObject}" Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource MutedText}" StrokeThickness="1.4" StrokeJoin="Round"/>
         </Button>
         <Button Classes="icon" Click="CopyCell" ToolTip.Tip="复制单元格">
          <Path Data="{StaticResource IconColumn}" Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource MutedText}" StrokeThickness="1.4" StrokeJoin="Round"/>
         </Button>
-        <Button Classes="icon" Click="CopyRow" ToolTip.Tip="复制整行">
+        <Button Classes="icon" Click="CopyRow" ToolTip.Tip="复制选中行">
          <Path Data="{StaticResource IconTable}" Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource MutedText}" StrokeThickness="1.4" StrokeJoin="Round"/>
         </Button>
         <Border Background="{DynamicResource ChipBackground}" CornerRadius="9" Padding="8,2" Margin="8,0,2,0" VerticalAlignment="Center">
-         <TextBlock x:Name="RowCount" Text="0 行" VerticalAlignment="Center" Foreground="{DynamicResource MutedText}" FontSize="10.5"/>
+         <TextBlock x:Name="RowCount" Text="0 行" ToolTip.Tip="{Binding $self.Text}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource MutedText}" FontSize="10.5"/>
         </Border>
        </StackPanel>
       </Grid>
      </Border>
-     <WrapPanel x:Name="EditToolbar" Grid.Row="1" Margin="0,5,0,0">
-      <Button x:Name="AddRowButton" Content="＋ 新增行" Click="AddDataRow" Margin="0,0,5,0" Padding="8,4"/>
-      <Button x:Name="DeleteRowButton" Content="删除选中行" Click="DeleteDataRow" Margin="0,0,5,0" Padding="8,4"/>
-      <Button x:Name="NullCellButton" Content="设为 NULL" Click="SetCellNull" Margin="0,0,5,0" Padding="8,4"/>
+     <WrapPanel x:Name="EditToolbar" Grid.Row="1" Margin="6,4">
+      <Button x:Name="AddRowButton" Classes="toolbar" Content="＋ 新增行" Click="AddDataRow" Margin="0,0,5,0" Padding="8,4"/>
+      <Button x:Name="DeleteRowButton" Classes="toolbar" Content="删除选中行" Click="DeleteDataRow" Margin="0,0,5,0" Padding="8,4"/>
+      <Button x:Name="NullCellButton" Classes="toolbar" Content="设为 NULL" Click="SetCellNull" Margin="0,0,5,0" Padding="8,4"/>
       <Button x:Name="CommitEditsButton" Classes="primary" Content="提交变更" Click="CommitDataEdits" Margin="0,0,5,0" Padding="8,4"/>
-      <Button x:Name="RevertEditsButton" Content="撤销变更" Click="RevertDataEdits" Margin="0,0,8,0" Padding="8,4"/>
+      <Button x:Name="RevertEditsButton" Classes="toolbar" Content="撤销变更" Click="RevertDataEdits" Margin="0,0,8,0" Padding="8,4"/>
       <TextBlock x:Name="EditStatus" Text="只读结果" VerticalAlignment="Center" Foreground="{DynamicResource MutedText}" FontSize="11"/>
      </WrapPanel>
-     <Border Grid.Row="2" Classes="pane" Margin="0,5,0,0" ClipToBounds="True">
-      <DataGrid x:Name="Results" IsReadOnly="True" AutoGenerateColumns="False" CanUserResizeColumns="True" CanUserSortColumns="True" GridLinesVisibility="Horizontal" SelectionMode="Single" BorderThickness="0" HeadersVisibility="All" RowHeaderWidth="46" ColumnHeaderHeight="30" RowHeight="27">
+     <Border Grid.Row="2" Classes="pane" BorderThickness="0,1,0,1" CornerRadius="0" ClipToBounds="True">
+      <Grid>
+      <DataGrid x:Name="Results" IsReadOnly="True" AutoGenerateColumns="False" CanUserResizeColumns="True" CanUserSortColumns="True" GridLinesVisibility="All" SelectionMode="Extended" BorderThickness="0" HeadersVisibility="All" RowHeaderWidth="46" ColumnHeaderHeight="30" RowHeight="27">
        <DataGrid.ContextMenu>
         <ContextMenu>
          <MenuItem Header="复制单元格" Click="CopyCell"/>
-         <MenuItem Header="复制整行" Click="CopyRow"/>
+         <MenuItem Header="复制选中行" Click="CopyRow"/>
+         <MenuItem Header="复制选中行（含列名）" Click="CopyWithHeaders"/>
          <Separator/>
          <MenuItem Header="复制为 INSERT" Click="CopyRowAsInsert"/>
-         <MenuItem Header="复制为 UPDATE" Click="CopyRowAsUpdate"/>
+         <MenuItem x:Name="CopyUpdateMenu" Header="复制为 UPDATE" Click="CopyRowAsUpdate"/>
          <Separator/>
          <MenuItem Header="字段详情" Click="ViewCell"/>
+         <MenuItem Header="自动调整列宽" Click="SizeColumns"/>
          <Separator/>
-         <MenuItem Header="按此单元格筛选" Click="FilterResultByCell"/>
+         <MenuItem x:Name="AddCellFilterMenu" Header="添加到整表筛选" Click="AddCellCondition"/>
+         <MenuItem Header="仅在结果内按此值筛选" Click="FilterResultByCell"/>
          <MenuItem Header="清除结果内筛选" Click="ClearResultSearch"/>
         </ContextMenu>
        </DataGrid.ContextMenu>
       </DataGrid>
+      <TextBlock x:Name="EmptyResults" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8,30,8,0" Foreground="{DynamicResource MutedText}" FontSize="12" TextWrapping="Wrap" TextAlignment="Center"/>
+      </Grid>
      </Border>
-     <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto" Margin="0,5,0,0">
-      <StackPanel Orientation="Horizontal" Spacing="5">
-       <TextBox x:Name="WhereFilter" Width="310" Watermark="WHERE 条件，例如 id &gt; 100（Enter 筛选）" KeyDown="FilterKeyDown"/>
-       <Button x:Name="ApplyFilterButton" Content="筛选" Click="ApplyFilter"/>
-      </StackPanel>
-      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5">
+     <Grid x:Name="BrowseBar" Grid.Row="3" RowDefinitions="Auto,Auto" Margin="9,4,8,5" IsVisible="False" KeyDown="FilterKeyDown">
+      <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,3">
+       <Path Data="{StaticResource IconFilter}" Width="15" Height="15" Margin="2,9,9,0" VerticalAlignment="Top" Stretch="Uniform" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" StrokeJoin="Round"/>
+       <ScrollViewer Grid.Column="1" x:Name="ConditionScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" MaxHeight="108">
+        <StackPanel x:Name="FilterRows"/>
+       </ScrollViewer>
+       <TextBox Grid.Column="1" x:Name="WhereFilter" IsVisible="False" Margin="0,2" Watermark="输入 SQL 条件，省略 WHERE，按 Enter 应用"/>
+       <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Bottom" Margin="8,2,0,2" Spacing="5">
+        <Button x:Name="ApplyFilterButton" Classes="primary" Content="应用" Click="ApplyFilter" ToolTip.Tip="在数据库中筛选整张表，返回第一页（Enter）"/>
+        <Button x:Name="ClearFilterButton" Content="清除" Click="ClearFilter" ToolTip.Tip="清除整表筛选条件（Esc）"/>
+       </StackPanel>
+      </Grid>
+      <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto">
+       <StackPanel Orientation="Horizontal" Spacing="4">
+        <ComboBox x:Name="FilterLogic" Width="112" SelectedIndex="0" SelectionChanged="FilterLogicChanged" ToolTip.Tip="且（AND）要求全部满足，或（OR）只需满足任一条件">
+         <ComboBoxItem Content="且  AND"/><ComboBoxItem Content="或  OR"/>
+        </ComboBox>
+        <Button x:Name="AddFilterButton" Classes="toolbar" Click="AddCondition" ToolTip.Tip="添加一条筛选条件">
+         <StackPanel Orientation="Horizontal" Spacing="4"><Path Data="{StaticResource IconPlus}" Width="12" Height="12" VerticalAlignment="Center" Stretch="Uniform" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" StrokeLineCap="Round"/><TextBlock Classes="secondaryLabel" Text="添加条件"/></StackPanel>
+        </Button>
+        <Button x:Name="FilterModeButton" Classes="toolbar" Content="SQL" Click="SwitchFilterMode" ToolTip.Tip="切换条件编辑和手写 SQL"/>
+       </StackPanel>
+       <TextBlock Grid.Column="1" x:Name="FilterSummary" Classes="hint" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" FontSize="11" Margin="8,0" VerticalAlignment="Center"/>
+       <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5">
+       <Button x:Name="FirstPageButton" Classes="icon" Click="FirstPage" ToolTip.Tip="第一页">
+        <Path Data="M7 6V18 M17 6L11 12L17 18" Width="11" Height="11" Stretch="Uniform" Stroke="{DynamicResource MutedText}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/>
+       </Button>
        <Button x:Name="PreviousPageButton" Classes="icon" Click="PreviousPage" ToolTip.Tip="上一页">
         <Path Data="M15 6L9 12L15 18" Width="11" Height="11" Stretch="Uniform" Stroke="{DynamicResource MutedText}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/>
        </Button>
@@ -524,11 +664,12 @@
        <Button x:Name="NextPageButton" Classes="icon" Click="NextPage" ToolTip.Tip="下一页">
         <Path Data="M9 6L15 12L9 18" Width="11" Height="11" Stretch="Uniform" Stroke="{DynamicResource MutedText}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/>
        </Button>
-       <ComboBox x:Name="PageSize" SelectedIndex="2" Width="82" Margin="4,0,0,0"><ComboBoxItem Content="20"/><ComboBoxItem Content="50"/><ComboBoxItem Content="100"/><ComboBoxItem Content="500"/></ComboBox>
-      </StackPanel>
+       <ComboBox x:Name="PageSize" SelectionChanged="ChangePageSize" ToolTip.Tip="每页行数" SelectedIndex="2" Width="82" Margin="4,0,0,0"><ComboBoxItem Content="20"/><ComboBoxItem Content="50"/><ComboBoxItem Content="100"/><ComboBoxItem Content="500"/></ComboBox>
+       </StackPanel>
+      </Grid>
      </Grid>
     </Grid>
-    <Grid x:Name="StartPanel" Grid.Row="1" Grid.RowSpan="4" IsVisible="False" Background="{DynamicResource StartPanelBackground}">
+    <Grid x:Name="StartPanel" Grid.Row="0" Grid.RowSpan="5" IsVisible="False" Background="{DynamicResource StartPanelBackground}">
      <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="7" MaxWidth="600" Margin="24">
       <Image Source="/Assets/AppIcon.png" Width="64" Height="64" HorizontalAlignment="Center" Opacity="0.92"/>
       <TextBlock Text="欢迎使用 DbPilot" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,10,0,0"/>
@@ -564,9 +705,9 @@
       </StackPanel>
       <Border Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource WorkspaceBorder}" BorderThickness="1" CornerRadius="6" Padding="14,9" HorizontalAlignment="Center">
        <StackPanel Orientation="Horizontal" Spacing="18">
-        <TextBlock Text="Ctrl+R 执行 SQL" FontSize="10.5" Foreground="{DynamicResource MutedText}"/>
-        <TextBlock Text="Ctrl+S 保存脚本" FontSize="10.5" Foreground="{DynamicResource MutedText}"/>
-        <TextBlock Text="F5 刷新对象" FontSize="10.5" Foreground="{DynamicResource MutedText}"/>
+        <TextBlock x:Name="StartRunKey" FontSize="10.5" Foreground="{DynamicResource MutedText}"/>
+        <TextBlock x:Name="StartSaveKey" FontSize="10.5" Foreground="{DynamicResource MutedText}"/>
+        <TextBlock x:Name="StartRefreshKey" FontSize="10.5" Foreground="{DynamicResource MutedText}"/>
        </StackPanel>
       </Border>
      </StackPanel>
@@ -576,7 +717,7 @@
       <Grid ColumnDefinitions="Auto,*,Auto" Margin="10,8,8,6">
        <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
         <Path Data="{StaticResource IconTable}" Width="15" Height="15" Stretch="Uniform" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.4" StrokeJoin="Round"/>
-        <TextBlock x:Name="TableCatalogTitle" Text="数据表" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="360"/>
+        <TextBlock x:Name="TableCatalogTitle" ToolTip.Tip="{Binding $self.Text}" Text="数据表" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
        </StackPanel>
        <TextBox Grid.Column="1" x:Name="TableCatalogFilter" Watermark="筛选表名 / 架构 / 类型…" TextChanged="FilterTableCatalog" KeyDown="CatalogKeyDown" MaxWidth="320" HorizontalAlignment="Right" Margin="12,0"/>
        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2">
@@ -641,16 +782,18 @@
       </Border>
      </Grid>
     </Border>
-    <Expander x:Name="TaskLogPanel" Grid.Row="5" Header="消息与任务日志" IsExpanded="False" MaxHeight="140" MinHeight="0" Padding="0" Margin="0,5,0,0">
+    <Expander x:Name="TaskLogPanel" Grid.Row="5" Header="消息与任务日志" IsExpanded="False" MaxHeight="140" MinHeight="0" Padding="0" Margin="0">
      <Grid ColumnDefinitions="*,Auto"><ListBox ItemsSource="{Binding Logs}" FontFamily="Consolas,monospace" FontSize="11" MaxHeight="108"/><Button Grid.Column="1" Content="清空" Click="ClearLogs" VerticalAlignment="Top" Margin="6,0,0,0"/></Grid>
     </Expander>
    </Grid>
   </Grid>
   <Border Grid.Row="3" Background="{DynamicResource StatusBackground}" BorderBrush="{DynamicResource StatusBorder}" BorderThickness="0,1,0,0" Padding="12,4">
-   <Grid ColumnDefinitions="Auto,*,Auto">
+   <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
     <Ellipse Width="6" Height="6" Fill="{DynamicResource StatusAccent}" VerticalAlignment="Center" Margin="0,0,9,0"/>
-    <TextBlock Grid.Column="1" Foreground="{DynamicResource StatusText}" Text="{Binding Status}" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-    <TextBlock x:Name="AppVersionText" Grid.Column="2" Foreground="{DynamicResource StatusText}" Opacity="0.72" Text="DbPilot 0.3 · 数据库工具" FontSize="10.5" VerticalAlignment="Center" Margin="10,0,0,0"/>
+    <TextBlock Grid.Column="1" Foreground="{DynamicResource StatusText}" Text="{Binding Status}" ToolTip.Tip="{Binding Status}" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+    <Button Grid.Column="2" Classes="toolbar" Content="停止任务" FontSize="11" Padding="6,0" MinHeight="18" IsVisible="{Binding Busy}" Click="StopSql" Foreground="{DynamicResource DangerBrush}"/>
+    <TextBlock x:Name="PositionStatus" Grid.Column="3" FontSize="11" Margin="12,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedText}"/>
+    <TextBlock x:Name="AppVersionText" Grid.Column="4" Foreground="{DynamicResource StatusText}" Opacity="0.72" Text="DbPilot 0.3 · 数据库工具" FontSize="10.5" VerticalAlignment="Center" Margin="10,0,0,0"/>
    </Grid>
   </Border>
  </Grid>

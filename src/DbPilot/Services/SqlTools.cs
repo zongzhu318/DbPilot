@@ -323,28 +323,21 @@ public static partial class SqlTools
         start=0;length=0;
         if(string.IsNullOrWhiteSpace(sql))return null;
         caret=Math.Clamp(caret,0,sql.Length);
-        var ranges=new List<(int Start,int End)>();
+        var ranges=kind==DatabaseKind.MySQL?SqlScript.MySqlRanges(sql,caret):new List<(int Start,int End)>();
         int statementStart=0;
-        char quote='\0';bool lineComment=false;int blockDepth=0;string? dollar=null;
-        for(int i=0;i<sql.Length;i++)
+        bool lineComment=false;int blockDepth=0;
+        for(int i=0;kind!=DatabaseKind.MySQL && i<sql.Length;i++)
         {
             char c=sql[i],next=i+1<sql.Length?sql[i+1]:'\0';
             if(lineComment){if(c=='\n')lineComment=false;continue;}
             if(blockDepth>0){if(c=='/'&&next=='*'){blockDepth++;i++;}else if(c=='*'&&next=='/'){blockDepth--;i++;}continue;}
-            if(dollar is not null){if(i+dollar.Length<=sql.Length&&string.CompareOrdinal(sql,i,dollar,0,dollar.Length)==0){i+=dollar.Length-1;dollar=null;}continue;}
-            if(quote!='\0'){if(c==quote){if(next==quote)i++;else quote='\0';}continue;}
             if(c=='-'&&next=='-'&&(kind!=DatabaseKind.MySQL||i+2>=sql.Length||char.IsWhiteSpace(sql[i+2]))){lineComment=true;i++;continue;}
             if(c=='#'&&kind==DatabaseKind.MySQL){lineComment=true;continue;}
             if(c=='/'&&next=='*'){blockDepth=1;i++;continue;}
-            if(c is '\'' or '"' or '`' || c=='['&&kind==DatabaseKind.SqlServer){quote=c=='['?']':c;continue;}
-            if(c=='$'&&kind==DatabaseKind.PostgreSQL)
-            {
-                int j=i+1;while(j<sql.Length&&(char.IsLetterOrDigit(sql[j])||sql[j]=='_'))j++;
-                if(j<sql.Length&&sql[j]=='$'){dollar=sql[i..(j+1)];i=j;continue;}
-            }
+            if(SqlRowLimit.IsQuoted(sql,kind,ref i,out _)){i--;continue;}
             if(c==';'){ranges.Add((statementStart,i+1));statementStart=i+1;}
         }
-        if(statementStart<sql.Length)ranges.Add((statementStart,sql.Length));
+        if(kind!=DatabaseKind.MySQL && statementStart<sql.Length)ranges.Add((statementStart,sql.Length));
         if(ranges.Count==0)return null;
         static (int Start,int End,bool Empty) Trim(string text,int from,int to)
         {

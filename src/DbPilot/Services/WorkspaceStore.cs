@@ -65,6 +65,10 @@ public sealed class WorkspaceStore
         if (!File.Exists(path)) return new();
         var text = await File.ReadAllTextAsync(path);
         var settings = JsonSerializer.Deserialize<AppSettings>(text) ?? new();
+        if(settings.FontFamily=="Cascadia Code,Consolas,monospace" && !text.Contains("\"AutoCompletion\"",StringComparison.Ordinal)){
+            settings.FontFamily=AppSettings.DefaultEditorFont;
+            if(settings.FontSize==14)settings.FontSize=AppSettings.DefaultEditorSize;
+        }
         ShortcutCatalog.MigrateLegacy(settings,text);
         return settings;
     }

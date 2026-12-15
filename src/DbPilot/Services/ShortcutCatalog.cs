@@ -28,6 +28,7 @@ public static class ShortcutCatalog
         new("query.close","查询","关闭查询","Ctrl+W","Meta+W"),
         new("query.execute","查询","执行 SQL","Ctrl+R","Meta+R"),
         new("query.executeSelection","查询","执行选中 SQL","Ctrl+Shift+R","Meta+Shift+R",ShortcutScope.Editor),
+        new("query.executeCurrent","查询","执行当前语句","Ctrl+Alt+R","Meta+Alt+R",ShortcutScope.Editor),
         new("query.stop","查询","终止任务","Ctrl+T","Meta+T"),
         new("query.format","查询","格式化 SQL","Ctrl+Shift+F","Meta+Shift+F"),
         new("query.complete","查询","SQL 补全","Ctrl+Space","Ctrl+Space",ShortcutScope.Editor),
@@ -36,6 +37,7 @@ public static class ShortcutCatalog
         new("query.explain","查询","执行计划","Ctrl+Shift+P","Meta+Shift+P"),
         new("query.export","查询","导出结果","Ctrl+Shift+E","Meta+Shift+E"),
 
+        new("view.findObject","视图","查找数据库对象","Ctrl+P","Meta+P"),
         new("view.sidebar","视图","显示 / 隐藏侧栏","F6","F6"),
         new("view.editor","视图","展开 / 收起 SQL 编辑器","Ctrl+Alt+E","Meta+Alt+E"),
         new("view.logs","视图","显示 / 隐藏日志","Ctrl+Alt+L","Meta+Alt+L"),
@@ -57,6 +59,8 @@ public static class ShortcutCatalog
         new("data.commit","数据表","提交变更","Ctrl+Enter","Meta+Enter",ShortcutScope.Grid),
         new("data.revert","数据表","撤销变更","Ctrl+Shift+Z","Meta+Shift+Z",ShortcutScope.Grid),
 
+        new("table.design","工具","设计当前表",null,null),
+        new("help.shortcuts","帮助","快捷键速查",null,null),
         new("tools.chart","工具","图表","Ctrl+Alt+G","Meta+Alt+G"),
         new("tools.database","工具","数据库工具","Ctrl+Alt+B","Meta+Alt+B"),
         new("tools.settings","工具","设置","Ctrl+OemComma","Meta+OemComma"),

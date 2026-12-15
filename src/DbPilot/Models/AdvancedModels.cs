@@ -18,6 +18,13 @@ public sealed record TransferProgress(long Rows,string Stage);
 public sealed record SqlTemplate(string Name,string Sql);
 public sealed class FieldDefinition
 {
+    public ColumnInfo? Original { get; init; }
+    public string Comment { get; set; } = "";
+    public bool Indexed { get; set; }
+    public static FieldDefinition FromColumn(ColumnInfo c)=>new(){
+        Original=c,Name=c.Name,Type=c.Type,Default=c.Default,Comment=c.Comment,Tag=c.IsTag,
+        Nullable=c.Nullable,PrimaryKey=c.PrimaryKey,Identity=c.IsIdentity
+    };
     public string Name { get; set; } = "";
     public string Type { get; set; } = "VARCHAR(255)";
     public bool Nullable { get; set; } = true;

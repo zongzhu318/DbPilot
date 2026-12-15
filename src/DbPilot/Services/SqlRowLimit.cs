@@ -118,7 +118,7 @@ public static class SqlRowLimit
         return new ScanResult(readOnly, limited, unsafeClause, multiple, hasOrderBy, insertAt);
     }
 
-    private static bool IsLineComment(string sql, DatabaseKind kind, int i)
+    internal static bool IsLineComment(string sql, DatabaseKind kind, int i)
     {
         if (sql[i] == '#') return kind is DatabaseKind.MySQL or DatabaseKind.TDengine;
         if (sql[i] != '-' || i + 1 >= sql.Length || sql[i + 1] != '-') return false;
@@ -126,7 +126,7 @@ public static class SqlRowLimit
         return i + 2 >= sql.Length || char.IsWhiteSpace(sql[i + 2]);
     }
 
-    private static int SkipBlockComment(string sql, int i, bool nested)
+    internal static int SkipBlockComment(string sql, int i, bool nested)
     {
         var depth = 1;
         i += 2;
@@ -144,7 +144,7 @@ public static class SqlRowLimit
         return -1;
     }
 
-    private static bool IsQuoted(string sql, DatabaseKind kind, ref int i, out bool closed)
+    internal static bool IsQuoted(string sql, DatabaseKind kind, ref int i, out bool closed)
     {
         closed = true;
         var c = sql[i];

@@ -24,18 +24,25 @@ public sealed class TDengineProvider : IDbProvider,IPagedObjectProvider
     public string Quote(string name) => "`" + name.Replace("`", "``") + "`";
     public string Qualified(DbObject table) => $"{Quote(table.Database)}.{Quote(table.Name)}";
     public string PageSql(DbObject table, string filter, int page, int size)=>PageSql(table,"*",filter,page,size);
-    private string PageSql(DbObject table,string select,string filter,int page,int size)
+    private string PageSql(DbObject table,string select,string filter,int page,int size,string orderBy="",bool probeNext=false)
     {
         if (page < 0 || size is < 1 or > 500) throw new ArgumentOutOfRangeException(nameof(size));
-        return $"SELECT {select} FROM {(_profile.Database==table.Database?Quote(table.Name):Qualified(table))}" + (string.IsNullOrWhiteSpace(filter) ? "" : " WHERE " + filter) + $" LIMIT {size} OFFSET {(long)page * size};";
+        // Ask for one extra row without changing the offset stride.
+        int fetch=probeNext?size+1:size;
+        return $"SELECT {select} FROM {(_profile.Database==table.Database?Quote(table.Name):Qualified(table))}" + (string.IsNullOrWhiteSpace(filter) ? "" : " WHERE " + filter) + (orderBy.Length==0?"":" ORDER BY "+orderBy) + $" LIMIT {fetch} OFFSET {(long)page * size};";
     }
-    public BrowseQuery BuildBrowse(DbObject table,IReadOnlyList<ColumnInfo> columns,string filter,int page,int size)
+    public BrowseQuery BuildBrowse(DbObject table,IReadOnlyList<ColumnInfo> columns,string filter,int page,int size,BrowseSort? sort=null,bool probeNext=false)
     {
         var previews=Services.LargeColumns.PreviewIndexes(columns,DatabaseKind.TDengine);
-        if(previews.Count==0)return new(PageSql(table,filter,page,size),previews);
+        string orderBy="";
+        if(sort is not null){
+            var column=columns.FirstOrDefault(c=>c.Name==sort.Column)??throw new ArgumentException("排序字段不存在，请重新打开表。");
+            orderBy=Quote(column.Name)+(sort.Descending?" DESC":" ASC");
+        }
+        if(previews.Count==0)return new(PageSql(table,"*",filter,page,size,orderBy,probeNext),previews);
         var previewSet=previews.ToHashSet();
         var select=string.Join(", ",columns.Select((column,index)=>previewSet.Contains(index)?$"SUBSTR({Quote(column.Name)}, 1, {Services.LargeColumns.PreviewLength}) AS {Quote(column.Name)}":Quote(column.Name)));
-        return new(PageSql(table,select,filter,page,size),previews);
+        return new(PageSql(table,select,filter,page,size,orderBy,probeNext),previews);
     }
     public async Task TestAsync(CancellationToken ct) => await QueryAsync("SELECT SERVER_VERSION()", 1, ct);
     public async Task<QueryResult> QueryAsync(string sql, int limit, CancellationToken ct)

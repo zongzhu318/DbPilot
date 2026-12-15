@@ -19,6 +19,7 @@ public static class ResultTable
             for(int i=0;i<row.Length;i++) values[i]=row[i] is null or DBNull ? DBNull.Value : table.Columns[i].DataType==typeof(string) ? SqlTools.Display(row[i]) : row[i]!;
             table.Rows.Add(values);
         }
+        table.AcceptChanges();
         return table;
     }
 }

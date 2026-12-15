@@ -22,7 +22,7 @@ public sealed partial class RelationalProvider(ConnectionProfile profile) : IDbP
                 Server = profile.Host, Port = (uint)profile.Port, Database = profile.Database,
                 UserID = profile.Username, Password = profile.Password, ConnectionTimeout = (uint)profile.Timeout,
                 MinimumPoolSize=(uint)profile.MinimumPoolSize,MaximumPoolSize=(uint)profile.MaximumPoolSize,Pooling=profile.UsePooling,
-                AllowPublicKeyRetrieval = profile.AllowPublicKeyRetrieval,
+                AllowPublicKeyRetrieval = profile.AllowPublicKeyRetrieval, AllowUserVariables = true,
                 SslMode = profile.Ssl ? MySqlSslMode.VerifyFull : MySqlSslMode.Disabled }.ConnectionString),
             DatabaseKind.PostgreSQL => new NpgsqlConnection(new NpgsqlConnectionStringBuilder {
                 Host = profile.Host, Port = profile.Port, Database = string.IsNullOrWhiteSpace(profile.Database) ? "postgres" : profile.Database,
@@ -53,23 +53,35 @@ public sealed partial class RelationalProvider(ConnectionProfile profile) : IDbP
     public string Qualified(DbObject table) => profile.Kind == DatabaseKind.MySQL
         ? $"{Quote(table.Database)}.{Quote(table.Name)}" : string.IsNullOrEmpty(table.Schema) ? Quote(table.Name) : $"{Quote(table.Schema)}.{Quote(table.Name)}";
     public string PageSql(DbObject table, string filter, int page, int size)=>PageSql(table,"*",filter,page,size);
-    private string PageSql(DbObject table,string select,string filter,int page,int size)
+    private string PageSql(DbObject table,string select,string filter,int page,int size,string orderBy="",bool probeNext=false)
     {
         if (page < 0 || size is < 1 or > 500) throw new ArgumentOutOfRangeException(nameof(size));
+        // Ask for one extra row without changing the offset stride.
+        int fetch=probeNext?size+1:size;
         var target=profile.Kind==DatabaseKind.MySQL&&profile.Database==table.Database?Quote(table.Name):Qualified(table);
         var sql = $"SELECT {select} FROM {target}" + (string.IsNullOrWhiteSpace(filter) ? "" : " WHERE " + filter);
+        if(orderBy.Length>0)sql+=" ORDER BY "+orderBy;
+        else if(profile.Kind==DatabaseKind.SqlServer)sql+=" ORDER BY (SELECT NULL)";
         return profile.Kind switch {
-            DatabaseKind.MySQL => $"{sql} LIMIT {size} OFFSET {(long)page * size};",
-            DatabaseKind.PostgreSQL => $"{sql} OFFSET {(long)page * size} ROWS FETCH NEXT {size} ROWS ONLY;",
-            _ => $"{sql} ORDER BY (SELECT NULL) OFFSET {(long)page * size} ROWS FETCH NEXT {size} ROWS ONLY;" };
+            DatabaseKind.MySQL => $"{sql} LIMIT {fetch} OFFSET {(long)page * size};",
+            DatabaseKind.PostgreSQL => $"{sql} OFFSET {(long)page * size} ROWS FETCH NEXT {fetch} ROWS ONLY;",
+            _ => $"{sql} OFFSET {(long)page * size} ROWS FETCH NEXT {fetch} ROWS ONLY;" };
     }
-    public BrowseQuery BuildBrowse(DbObject table,IReadOnlyList<ColumnInfo> columns,string filter,int page,int size)
+    public BrowseQuery BuildBrowse(DbObject table,IReadOnlyList<ColumnInfo> columns,string filter,int page,int size,BrowseSort? sort=null,bool probeNext=false)
     {
         var previews=LargeColumns.PreviewIndexes(columns,profile.Kind);
-        if(previews.Count==0)return new(PageSql(table,filter,page,size),previews);
+        var order=new List<string>();
+        if(sort is not null){
+            var column=columns.FirstOrDefault(c=>c.Name==sort.Column)??throw new ArgumentException("排序字段不存在，请重新打开表。");
+            // Qualify the source column so ORDER BY never compares truncated preview aliases.
+            order.Add(Quote(table.Name)+"."+Quote(column.Name)+(sort.Descending?" DESC":" ASC"));
+        }
+        order.AddRange(columns.Where(c=>c.PrimaryKey && c.Name!=sort?.Column).Select(c=>Quote(c.Name)));
+        string orderBy=string.Join(", ",order);
+        if(previews.Count==0)return new(PageSql(table,"*",filter,page,size,orderBy,probeNext),previews);
         var previewSet=previews.ToHashSet();
         var select=string.Join(", ",columns.Select((column,index)=>previewSet.Contains(index)?PreviewExpression(column,LargeColumns.PreviewLength)+" AS "+Quote(column.Name):Quote(column.Name)));
-        return new(PageSql(table,select,filter,page,size),previews);
+        return new(PageSql(table,select,filter,page,size,orderBy,probeNext),previews);
     }
     private string PreviewExpression(ColumnInfo column,int length)
     {
@@ -151,7 +163,7 @@ public sealed partial class RelationalProvider(ConnectionProfile profile) : IDbP
         var conn = await OpenAsync(ct);
         if (profile.Kind == DatabaseKind.SqlServer) await conn.ChangeDatabaseAsync(table.Database, ct);
         var sql = profile.Kind switch {
-            DatabaseKind.MySQL => "SELECT COLUMN_NAME,COLUMN_TYPE,IS_NULLABLE,COLUMN_KEY,COLUMN_DEFAULT,COLUMN_COMMENT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=@db AND TABLE_NAME=@table ORDER BY ORDINAL_POSITION",
+            DatabaseKind.MySQL => "SELECT COLUMN_NAME,COLUMN_TYPE,IS_NULLABLE,COLUMN_KEY,COLUMN_DEFAULT,COLUMN_COMMENT,COLLATION_NAME,EXTRA FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=@db AND TABLE_NAME=@table ORDER BY ORDINAL_POSITION",
             DatabaseKind.PostgreSQL => "SELECT a.attname,pg_catalog.format_type(a.atttypid,a.atttypmod),CASE WHEN a.attnotnull THEN 'NO' ELSE 'YES' END,CASE WHEN EXISTS(SELECT 1 FROM pg_index i WHERE i.indrelid=c.oid AND i.indisprimary AND a.attnum=ANY(i.indkey)) THEN 'PRI' ELSE '' END,pg_get_expr(d.adbin,d.adrelid),col_description(c.oid,a.attnum) FROM pg_attribute a JOIN pg_class c ON a.attrelid=c.oid JOIN pg_namespace n ON c.relnamespace=n.oid LEFT JOIN pg_attrdef d ON a.attrelid=d.adrelid AND a.attnum=d.adnum WHERE n.nspname=@schema AND c.relname=@table AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attnum",
             _ => "SELECT c.name,t.name+CASE WHEN t.name IN ('varchar','char','varbinary','binary','nvarchar','nchar') THEN '('+CASE WHEN c.max_length=-1 THEN 'max' ELSE CONVERT(varchar(10),CASE WHEN t.name IN ('nvarchar','nchar') THEN c.max_length/2 ELSE c.max_length END) END+')' WHEN t.name IN ('decimal','numeric') THEN '('+CONVERT(varchar(10),c.precision)+','+CONVERT(varchar(10),c.scale)+')' ELSE '' END,CASE WHEN c.is_nullable=1 THEN 'YES' ELSE 'NO' END,CASE WHEN EXISTS(SELECT 1 FROM sys.indexes i JOIN sys.index_columns ic ON i.object_id=ic.object_id AND i.index_id=ic.index_id WHERE i.object_id=o.object_id AND i.is_primary_key=1 AND ic.column_id=c.column_id) THEN 'PRI' ELSE '' END,dc.definition,CAST(ep.value AS nvarchar(4000)) FROM sys.columns c JOIN sys.objects o ON c.object_id=o.object_id JOIN sys.schemas s ON o.schema_id=s.schema_id JOIN sys.types t ON c.user_type_id=t.user_type_id LEFT JOIN sys.default_constraints dc ON c.default_object_id=dc.object_id LEFT JOIN sys.extended_properties ep ON ep.major_id=o.object_id AND ep.minor_id=c.column_id AND ep.name='MS_Description' WHERE s.name=@schema AND o.name=@table ORDER BY c.column_id" };
         var rows=await Metadata(sql, ct, ("@db", table.Database), ("@schema", table.Schema), ("@table", table.Name));
@@ -160,7 +172,24 @@ public sealed partial class RelationalProvider(ConnectionProfile profile) : IDbP
             DatabaseKind.PostgreSQL=>"SELECT a.attname,CASE WHEN a.attidentity<>'' OR pg_get_expr(d.adbin,d.adrelid) LIKE 'nextval(%' THEN '1' ELSE '0' END,CASE WHEN a.attgenerated<>'' THEN pg_get_expr(d.adbin,d.adrelid) ELSE '' END,CASE WHEN a.attgenerated='s' THEN '1' ELSE '0' END FROM pg_attribute a JOIN pg_class c ON a.attrelid=c.oid JOIN pg_namespace n ON c.relnamespace=n.oid LEFT JOIN pg_attrdef d ON a.attrelid=d.adrelid AND a.attnum=d.adnum WHERE n.nspname=@schema AND c.relname=@table AND a.attnum>0 AND NOT a.attisdropped AND (a.attidentity<>'' OR a.attgenerated<>'' OR pg_get_expr(d.adbin,d.adrelid) LIKE 'nextval(%')",
             _=>"SELECT c.name,CASE WHEN c.is_identity=1 THEN '1' ELSE '0' END,cc.definition,CASE WHEN cc.is_persisted=1 THEN '1' ELSE '0' END FROM sys.columns c JOIN sys.objects o ON c.object_id=o.object_id JOIN sys.schemas s ON o.schema_id=s.schema_id JOIN sys.types t ON c.user_type_id=t.user_type_id LEFT JOIN sys.computed_columns cc ON c.object_id=cc.object_id AND c.column_id=cc.column_id WHERE s.name=@schema AND o.name=@table AND (c.is_identity=1 OR c.is_computed=1 OR t.name IN ('timestamp','rowversion'))"};
         var generated=(await Metadata(generatedSql,ct,("@db",table.Database),("@schema",table.Schema),("@table",table.Name))).Rows.ToDictionary(r=>Text(r[0]),StringComparer.Ordinal);
-        return rows.Rows.Select(r => {generated.TryGetValue(Text(r[0]),out var g);return new ColumnInfo(Text(r[0]),Text(r[1]),Text(r[2]) == "YES",Text(r[3]) == "PRI",Text(r[4]),Text(r[5]),IsGenerated:g is not null,HasDefault:r[4] is not null and not DBNull,IsIdentity:g is {Length:>1}&&Text(g[1])=="1",GenerationExpression:g is {Length:>2}?Text(g[2]):"",Stored:g is {Length:>3}&&Text(g[3])=="1");}).ToArray();
+        // MariaDB returns SQL expressions (including quotes) for COLUMN_DEFAULT.
+        bool rawDefaults=profile.Kind==DatabaseKind.MySQL && !conn.ServerVersion.Contains("MariaDB",StringComparison.OrdinalIgnoreCase);
+        return rows.Rows.Select(r => {
+            generated.TryGetValue(Text(r[0]),out var g);
+            bool hasDefault=r[4] is not null and not DBNull;
+            string type=Text(r[1]),value=Text(r[4]),collation=r.Length>6?Text(r[6]):"",extra=r.Length>7?Text(r[7]):"";
+            // An implicit NULL reported by MariaDB must not follow a column into NOT NULL.
+            // A literal string with that value is reported as 'NULL' (including the quotes).
+            if(profile.Kind==DatabaseKind.MySQL && !rawDefaults && value=="NULL"){value="";hasDefault=false;}
+            if(rawDefaults && hasDefault && !extra.Contains("DEFAULT_GENERATED",StringComparison.OrdinalIgnoreCase)
+                && (collation.Length>0 || (type.StartsWith("date") || type.StartsWith("time")) && !value.StartsWith("CURRENT_TIMESTAMP",StringComparison.OrdinalIgnoreCase))){
+                value=value.IndexOfAny(['\\','\0'])<0?"'"+value.Replace("'","''")+"'":DataValues.String(value,profile.Kind);
+            }
+            return new ColumnInfo(Text(r[0]),type,Text(r[2])=="YES",Text(r[3])=="PRI",value,Text(r[5]),
+                IsGenerated:g is not null,HasDefault:hasDefault,IsIdentity:g is {Length:>1}&&Text(g[1])=="1",
+                GenerationExpression:g is {Length:>2}?Text(g[2]):"",Stored:g is {Length:>3}&&Text(g[3])=="1")
+                {Collation=collation,Extra=extra};
+        }).ToArray();
     }
     public async Task<IReadOnlyList<IndexInfo>> IndexesAsync(DbObject table, CancellationToken ct)
     {

@@ -1,4 +1,6 @@
 using System.Xml;
+using Avalonia.Media;
+using AvaloniaEdit;
 using AvaloniaEdit.Highlighting;
 using AvaloniaEdit.Highlighting.Xshd;
 using DbPilot.Models;
@@ -6,26 +8,48 @@ using DbPilot.Models;
 namespace DbPilot.Services;
 public static class SqlHighlighting
 {
+    public static void Apply(TextEditor editor,DatabaseKind kind,bool dark,bool currentLine)
+    {
+        editor.Foreground=Brush.Parse(dark?"#DEE6F3":"#202D41");
+        editor.LineNumbersForeground=Brush.Parse(dark?"#8898B4":"#76859B");
+        editor.Options.HighlightCurrentLine=currentLine;
+        editor.TextArea.TextView.CurrentLineBackground=Brush.Parse(dark?"#223C83C0":"#0E2475EF");
+        editor.TextArea.TextView.CurrentLineBorder=new Pen(Brushes.Transparent);
+        if(editor.TextArea.LeftMargins.Count>=2)editor.TextArea.LeftMargins[1].Margin=new Avalonia.Thickness(8,0,10,0);
+        editor.TextArea.SelectionBrush=Brush.Parse(dark?"#784377BF":"#493883F6");
+        editor.TextArea.SelectionBorder=null;
+        editor.TextArea.SelectionCornerRadius=2;
+        editor.SyntaxHighlighting=Create(kind,dark);
+    }
+
     public static IHighlightingDefinition Create(DatabaseKind kind,bool dark)
     {
-        var words="SELECT FROM WHERE ORDER BY GROUP HAVING JOIN LEFT RIGHT INNER OUTER ON AS AND OR NOT NULL IS INSERT INTO VALUES UPDATE SET DELETE CREATE TABLE INDEX LIMIT OFFSET FETCH NEXT ROWS ONLY DISTINCT UNION ALL DESC ASC CASE WHEN THEN ELSE END DROP ALTER PRIMARY KEY UNIQUE DEFAULT DATABASE SCHEMA EXPLAIN BEGIN COMMIT ROLLBACK TRUE FALSE IN EXISTS BETWEEN LIKE WITH OVER PARTITION COUNT SUM AVG MAX MIN";
-        words+=kind switch{DatabaseKind.TDengine=>" STABLE TAGS INTERVAL SLIDING FILL SESSION STATE_WINDOW TBNAME TIMETRUNCATE TTL KEEP VGROUPS",DatabaseKind.SqlServer=>" TOP GO NVARCHAR IDENTITY MERGE OUTPUT",DatabaseKind.PostgreSQL=>" RETURNING SERIAL JSONB ILIKE CONFLICT",_=>" AUTO_INCREMENT ENGINE SHOW DESCRIBE REPLACE"};
-        var keyword=dark?"#FF79C6":"#0000FF";var literal=dark?"#F1FA8C":"#A31515";
-        var comment=dark?"#6272A4":"#008000";var number=dark?"#BD93F9":"#098658";
+        var vocabulary=SqlVocabulary.For(kind);
+        static string Words(IEnumerable<string> words)=>string.Concat(words.Select(w=>"<Word>"+w+"</Word>"));
+        var keyword=dark?"#85B9FF":"#1559B6";var literal=dark?"#B2DF96":"#137046";
+        var comment=dark?"#94A3B8":"#63748A";var number=dark?"#FFBD83":"#B3500D";
+        var function=dark?"#CEACFF":"#7942B0";var type=dark?"#69D6DA":"#08747E";
+        var extraComment=kind is DatabaseKind.MySQL or DatabaseKind.TDengine?"""<Span color="Comment" begin="#" />""":"";
         var definition=$$"""
         <SyntaxDefinition name="SQL" xmlns="http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008">
           <Color name="Keyword" foreground="{{keyword}}" fontWeight="bold" />
+          <Color name="Function" foreground="{{function}}" />
+          <Color name="Type" foreground="{{type}}" />
           <Color name="String" foreground="{{literal}}" />
-          <Color name="Comment" foreground="{{comment}}" fontStyle="italic" />
+          <Color name="Comment" foreground="{{comment}}" />
           <Color name="Number" foreground="{{number}}" />
           <RuleSet ignoreCase="true">
             <Span color="Comment" begin="--" />
+            {{extraComment}}
             <Span color="Comment" multiline="true" begin="/\*" end="\*/" />
             <Span color="String" multiline="true" begin="'" end="'" />
             <Span color="String" begin="&quot;" end="&quot;" />
-            <Span color="String" begin="`" end="`" />
+            <Span color="Type" begin="`" end="`" />
             <Rule color="Number">\b\d+(\.\d+)?\b</Rule>
-            <Keywords color="Keyword">{{string.Concat(words.Split(' ',StringSplitOptions.RemoveEmptyEntries).Distinct().Select(w=>"<Word>"+w+"</Word>"))}}</Keywords>
+            <Rule color="Function">\b(?:{{string.Join("|",vocabulary.Functions.Keys)}})\b(?=\s*\()</Rule>
+            <Rule color="Type">@@?[\w$]+</Rule>
+            <Keywords color="Type">{{Words(vocabulary.Types)}}</Keywords>
+            <Keywords color="Keyword">{{Words(vocabulary.Keywords)}}</Keywords>
           </RuleSet>
         </SyntaxDefinition>
         """;

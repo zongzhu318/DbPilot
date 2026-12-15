@@ -72,6 +72,9 @@
       <ResourceDictionary.ThemeDictionaries>
         <!-- Navicat-inspired light -->
         <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="ActionGreen">#13845D</SolidColorBrush>
+          <SolidColorBrush x:Key="ActionAmber">#BB7415</SolidColorBrush>
+          <SolidColorBrush x:Key="FolderFill">#FFF1CE</SolidColorBrush>
           <SolidColorBrush x:Key="AccentText">#FFFFFF</SolidColorBrush>
           <SolidColorBrush x:Key="StatusText">#5B6576</SolidColorBrush>
           <SolidColorBrush x:Key="WorkspaceBackground">#F1F3F7</SolidColorBrush>
@@ -116,7 +119,7 @@
           </LinearGradientBrush>
           <SolidColorBrush x:Key="ToolbarBorder">#E1E6EE</SolidColorBrush>
           <SolidColorBrush x:Key="ToolbarHover">#EAF1FE</SolidColorBrush>
-          <SolidColorBrush x:Key="TabBarBackground">#F6F8FB</SolidColorBrush>
+          <SolidColorBrush x:Key="TabBarBackground">#E9EEF5</SolidColorBrush>
           <SolidColorBrush x:Key="TabActiveBackground">#FFFFFF</SolidColorBrush>
           <SolidColorBrush x:Key="TabInactiveBackground">#EFF3F8</SolidColorBrush>
           <SolidColorBrush x:Key="TabInactiveText">#5B6678</SolidColorBrush>
@@ -134,6 +137,9 @@
         </ResourceDictionary>
         <!-- Navicat-inspired dark -->
         <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="ActionGreen">#53D2A1</SolidColorBrush>
+          <SolidColorBrush x:Key="ActionAmber">#F5B857</SolidColorBrush>
+          <SolidColorBrush x:Key="FolderFill">#503D27</SolidColorBrush>
           <SolidColorBrush x:Key="AccentText">#FFFFFF</SolidColorBrush>
           <SolidColorBrush x:Key="StatusText">#AEB7C4</SolidColorBrush>
           <SolidColorBrush x:Key="WorkspaceBackground">#1E2125</SolidColorBrush>

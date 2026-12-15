@@ -33,7 +33,7 @@ internal static class ShortcutChecks
         var logPanel=window.FindControl<Expander>("TaskLogPanel")!;
         var where=window.FindControl<TextBox>("WhereFilter")!;
         var queryTabs=window.FindControl<ListBox>("QueryTabs")!;
-        var originalShortcuts=new Dictionary<string,string?>(vm.Settings.Shortcuts);
+        var originalShortcuts=new Dictionary<string,string>(vm.Settings.Shortcuts);
         var originalTab=vm.Tab;
         var originalConnection=vm.Connection;
         var originalEdits=originalTab?.Edits;
@@ -73,7 +73,7 @@ internal static class ShortcutChecks
             WaitFor(()=>{
                 var candidate=window.OwnedWindows.LastOrDefault(w=>w.IsVisible);
                 if(candidate is null)return false;
-                if(titlePrefix is not null&&!candidate.Title.StartsWith(titlePrefix,StringComparison.Ordinal))return false;
+                if(titlePrefix is not null&&candidate.Title?.StartsWith(titlePrefix,StringComparison.Ordinal)!=true)return false;
                 if(typeName is not null&&candidate.GetType().Name!=typeName)return false;
                 found=candidate;return true;
             });
@@ -117,7 +117,7 @@ internal static class ShortcutChecks
         var defaults=ShortcutCatalog.Actions.Select(a=>(Action:a,Gesture:ShortcutCatalog.EffectiveGesture(vm.Settings,a.Id))).Where(x=>x.Gesture is not null).ToArray();
         check(lookup.Count==defaults.Length,$"shortcut lookup contains every default binding ({defaults.Length})");
         foreach(var (action,gesture) in defaults)
-            check(lookup.TryGetValue(ShortcutCatalog.Canonical(gesture!),out var mapped)&&mapped.Id==action.Id,$"lookup maps {action.Id} to {ShortcutCatalog.Describe(gesture)}");
+            check(lookup.TryGetValue(ShortcutCatalog.Canonical(gesture!),out var mapped)&&mapped.Id==action.Id,$"lookup maps {action.Id} to {ShortcutCatalog.Describe(gesture!)}");
 
         // 2. Route every default shortcut through the real window handler. The lookup is swapped for
         //    no-op probe actions so scope gating is verified without opening dialogs or touching a database.
@@ -157,7 +157,7 @@ internal static class ShortcutChecks
                 lookup[ShortcutCatalog.Canonical(defaultGesture)]=action with{Id="__probe__:"+action.Id};
         check(lookup.Count==defaults.Length,"probe lookup mirrors every default binding");
         foreach(var (action,gesture) in defaults){
-            if(ReadyForScope(action.Scope))check(Raise(gesture!),$"default shortcut routes: {action.Id} ({ShortcutCatalog.Describe(gesture)})");
+            if(ReadyForScope(action.Scope))check(Raise(gesture!),$"default shortcut routes: {action.Id} ({ShortcutCatalog.Describe(gesture!)})");
             else check(false,$"default shortcut scope setup: {action.Id}");
             if(action.Scope!=ShortcutScope.Global)
                 check(BlockedForScope(action.Scope,gesture!),$"default shortcut respects scope: {action.Id}");
@@ -288,10 +288,25 @@ internal static class ShortcutChecks
         typeof(MainWindow).GetMethod("CancelCompletion",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,[]);
         Pump();
 
+        var entryFixture=new QueryHistoryEntry(DateTimeOffset.Now,Guid.NewGuid(),"测试连接","SELECT tenant_code FROM orders",12,3,"shop_fixture");
+        vm.History.Insert(0,entryFixture);
         ClearLogs();PressId("query.history");
         var historyDialog=WaitDialog("查询历史");
         check(historyDialog is not null,"action query.history opens the history dialog");
+        var historyBoxes=historyDialog!.GetVisualDescendants().OfType<TextBox>().ToArray();
+        historyBoxes.Single(t=>t.Watermark?.StartsWith("按连接")==true).Text="测试连接 shop_fixture tenant_code";Pump();
+        var matches=historyDialog!.GetVisualDescendants().OfType<ListBox>().Single();
+        check(matches.ItemCount==1 && entryFixture.Equals(matches.SelectedItem) && historyBoxes.Any(t=>t.IsReadOnly&&t.Text==entryFixture.Sql),
+            "history filters across connection, schema and SQL and previews the matching statement");
         CloseDialog(historyDialog);
+        vm.History.Remove(entryFixture);
+        window.FindControl<MenuItem>("HelpShortcuts")!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        var quickDialog=WaitDialog(typeName:"SettingsWindow");
+        check(quickDialog?.GetVisualDescendants().OfType<TabControl>().First().SelectedIndex==1,"help opens the shortcuts tab directly");
+        quickDialog!.GetVisualDescendants().OfType<TextBox>().Single(t=>t.Watermark?.StartsWith("搜索命令")==true).Text="设计当前表";Pump();
+        check(quickDialog!.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="设计当前表" && t.IsEffectivelyVisible),
+            "shortcut search shows the matching table designer command");
+        CloseDialog(quickDialog);
 
         ClearLogs();PressId("query.templates");
         var templatesDialog=WaitDialog("SQL 模板");

@@ -14,7 +14,7 @@ public interface IDbProvider : IAsyncDisposable
     string Quote(string name);
     string Qualified(DbObject table);
     string PageSql(DbObject table, string filter, int page, int size);
-    BrowseQuery BuildBrowse(DbObject table,IReadOnlyList<ColumnInfo> columns,string filter,int page,int size)=>new(PageSql(table,filter,page,size),[]);
+    BrowseQuery BuildBrowse(DbObject table,IReadOnlyList<ColumnInfo> columns,string filter,int page,int size,BrowseSort? sort=null,bool probeNext=false)=>new(PageSql(table,filter,page,size),[]);
     Task<object?[]> ReadValuesAsync(DbObject table,IReadOnlyList<ColumnInfo> columns,IReadOnlyList<ColumnInfo> keyColumns,IReadOnlyList<object?> keyValues,CancellationToken ct)=>throw new NotSupportedException("当前连接不支持按主键读取字段。");
     async Task<IReadOnlyList<QueryResult>> QueryMultipleAsync(string sql,int limit,CancellationToken ct)=>[await QueryAsync(sql,limit,ct)];
     Task<IReadOnlyList<QueryResult>> ExplainAsync(string sql,CancellationToken ct)=>QueryMultipleAsync("EXPLAIN "+sql,500,ct);

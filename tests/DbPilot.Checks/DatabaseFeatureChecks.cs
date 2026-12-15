@@ -82,6 +82,26 @@ internal static class DatabaseFeatureChecks
         deadline=DateTime.UtcNow.AddSeconds(5);
         while(vm.Busy&&DateTime.UtcNow<deadline){Dispatcher.UIThread.RunJobs();Thread.Sleep(1);}
         check(capturedSql.Count==2&&capturedSql.Any(sql=>sql.Contains("22")),"execute button runs whole script when nothing is selected");
+        capturedSql.Clear();
+        sqlEditor.CaretOffset=sqlEditor.Text.IndexOf("22",StringComparison.Ordinal);
+        sqlEditor.Focus();
+        var currentGesture=ShortcutCatalog.EffectiveGesture(vm.Settings,"query.executeCurrent")!;
+        window.KeyPress(currentGesture.Key,(RawInputModifiers)currentGesture.KeyModifiers,PhysicalKey.None,null);
+        Dispatcher.UIThread.RunJobs();
+        deadline=DateTime.UtcNow.AddSeconds(5);
+        while(vm.Busy&&DateTime.UtcNow<deadline){Dispatcher.UIThread.RunJobs();Thread.Sleep(1);}
+        check(capturedSql.Count==1 && capturedSql[0].Contains("22") && !capturedSql[0].Contains("21"),"current statement shortcut executes only the statement at the caret");
+        capturedSql.Clear();
+        var fragment=window.FindControl<Button>("ExecuteFragmentButton")!;
+        var caption=window.FindControl<TextBlock>("FragmentLabel")!;
+        sqlEditor.Select(0,10);Dispatcher.UIThread.RunJobs();
+        check(caption.Text=="运行选中","fragment action indicates selection scope");
+        fragment.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        deadline=DateTime.UtcNow.AddSeconds(5);
+        while(vm.Busy&&DateTime.UtcNow<deadline){Dispatcher.UIThread.RunJobs();Thread.Sleep(1);}
+        check(capturedSql.Count==1 && capturedSql[0].Contains("21") && !capturedSql[0].Contains("22"),"fragment action only submits selected SQL");
+        sqlEditor.Select(0,0);
+        check(caption.Text=="运行当前","clearing selection restores current statement action");
         sqlEditor.Text=" ";capturedSql.Clear();
         execution=(Task)typeof(MainWindow).GetMethod("Run",flags)!.Invoke(window,[false])!;
         check(execution.IsCompleted&&capturedSql.Count==0&&vm.Status.Contains("请输入")&&logs.IsExpanded,"empty SQL gives visible feedback instead of silently returning");

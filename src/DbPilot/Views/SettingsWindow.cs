@@ -22,6 +22,8 @@ public sealed class SettingsWindow : Window
     private readonly TextBox _fontFamily;
     private readonly TextBox _fontSize;
     private readonly CheckBox _wordWrap=new(){Content="自动换行"};
+    private readonly CheckBox _currentLine=new(){Content="高亮光标所在行"};
+    private readonly CheckBox _autoComplete=new(){Content="输入时自动提示表、字段和函数"};
     private readonly CheckBox _lineNumbers=new(){Content="显示行号"};
     private readonly CheckBox _continueOnError=new(){Content="脚本遇错后继续执行后续语句"};
     private readonly CheckBox _persistLogs=new(){Content="将任务日志保存到本地"};
@@ -35,7 +37,7 @@ public sealed class SettingsWindow : Window
 
     public bool Saved { get; private set; }
 
-    public SettingsWindow(AppSettings settings,Func<Task> save)
+    public SettingsWindow(AppSettings settings,Func<Task> save,bool shortcuts=false)
     {
         _settings=settings;_save=save;
         _saveButton.Classes.Add("primary");
@@ -43,6 +45,7 @@ public sealed class SettingsWindow : Window
         _fontFamily=new TextBox{Text=settings.FontFamily,Watermark="字体名称或逗号分隔的字体列表"};
         _fontSize=new TextBox{Text=settings.FontSize.ToString("0.#")};
         _wordWrap.IsChecked=settings.WordWrap;_lineNumbers.IsChecked=settings.LineNumbers;
+        _currentLine.IsChecked=settings.HighlightCurrentLine;_autoComplete.IsChecked=settings.AutoCompletion;
         _continueOnError.IsChecked=settings.ContinueOnScriptError;_persistLogs.IsChecked=settings.PersistLogs;
 
         Title=$"设置 · {AppInfo.DisplayName}";Width=920;Height=720;MinWidth=780;MinHeight=580;WindowStartupLocation=WindowStartupLocation.CenterOwner;
@@ -52,6 +55,7 @@ public sealed class SettingsWindow : Window
             NavTab("编辑器",EditorIcon,BuildEditorTab()),
             NavTab("快捷键",ShortcutIcon,BuildShortcutTab())
         }};
+        tabs.SelectedIndex=shortcuts?1:0;
         var cancel=DialogUi.Secondary("取消",Close,88);
         _saveButton.Click+=SaveSettings;
         var footer=DialogUi.Footer(_status,cancel,_saveButton);
@@ -70,13 +74,40 @@ public sealed class SettingsWindow : Window
         var panel=new StackPanel{Width=640,Spacing=0,Margin=new Thickness(0,28,0,24),HorizontalAlignment=HorizontalAlignment.Center};
         panel.Children.Add(new TextBlock{Text="这些设置会应用到所有 SQL 查询页。",Classes={"hint"},Margin=new Thickness(0,0,0,24)});
         var form=new Grid{ColumnDefinitions=new ColumnDefinitions("140,*"),RowDefinitions=new RowDefinitions("Auto,Auto")};
-        AddFormRow(form,0,"字体",_fontFamily,500);
+        var presets=new ComboBox{Width=140,PlaceholderText="常用等宽字体"};
+        var available=FontManager.Current.SystemFonts.Select(f=>f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        presets.ItemsSource=new[]{"系统推荐"}.Concat(new[]{"Menlo","Monaco","Cascadia Code","Consolas","JetBrains Mono","Fira Code","Source Code Pro","DejaVu Sans Mono","Courier New"}.Where(available.Contains)).ToArray();
+        presets.SelectionChanged+=(_,_)=>{
+            if(presets.SelectedItem is not string choice)return;
+            _fontFamily.Text=choice=="系统推荐"?AppSettings.DefaultEditorFont:choice+",monospace";
+            presets.SelectedIndex=-1;
+        };
+        var fontRow=new Grid{ColumnDefinitions=new("*,Auto")};
+        _fontFamily.Margin=new Thickness(0,0,8,0);fontRow.Children.Add(_fontFamily);Grid.SetColumn(presets,1);fontRow.Children.Add(presets);
+        AddFormRow(form,0,"字体",fontRow,500);
         AddFormRow(form,1,"字号（10–30）",_fontSize,110);
         panel.Children.Add(form);
-        panel.Children.Add(new Border{Classes={"dialogDivider"},Margin=new Thickness(0,10,0,22)});
+        var preview=new AvaloniaEdit.TextEditor{Text="-- 查询订单金额\nSELECT tenant_code, SUM(amount) AS total\nFROM orders WHERE status = '已完成' AND amount > 0",IsReadOnly=true,Height=118,Padding=new Thickness(10),Background=Brushes.Transparent};
+        preview.ShowLineNumbers=_settings.LineNumbers;
+        SqlHighlighting.Apply(preview,DatabaseKind.MySQL,_settings.Dark,_settings.HighlightCurrentLine);
+        void PreviewFont(){
+            if(string.IsNullOrWhiteSpace(_fontFamily.Text))return;
+            try{preview.FontFamily=new FontFamily(_fontFamily.Text.Trim());}
+            catch(ArgumentException){return;}
+            if(double.TryParse(_fontSize.Text,out var size)&&size is >=10 and <=30)preview.FontSize=size;
+            preview.ShowLineNumbers=_lineNumbers.IsChecked==true;
+            preview.WordWrap=_wordWrap.IsChecked==true;
+            preview.Options.HighlightCurrentLine=_currentLine.IsChecked==true;
+        }
+        _fontFamily.TextChanging+=(_,_)=>PreviewFont();_fontSize.TextChanging+=(_,_)=>PreviewFont();
+        foreach(var option in new[]{_lineNumbers,_wordWrap,_currentLine})option.IsCheckedChanged+=(_,_)=>PreviewFont();
+        PreviewFont();
+        panel.Children.Add(new Border{Classes={"flatPanel"},Child=preview,Padding=new Thickness(0),Margin=new Thickness(0,0,0,18)});
         panel.Children.Add(new TextBlock{Text="行为",Classes={"sectionTitle"},Margin=new Thickness(0,0,0,14)});
         AddOptionRow(panel,_wordWrap);
         AddOptionRow(panel,_lineNumbers);
+        AddOptionRow(panel,_currentLine);
+        AddOptionRow(panel,_autoComplete);
         AddOptionRow(panel,_continueOnError);
         AddOptionRow(panel,_persistLogs);
         return new ScrollViewer{Content=panel,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
@@ -102,11 +133,29 @@ public sealed class SettingsWindow : Window
         var keys=new TextBlock{Text="快捷键",Classes={"hint"},HorizontalAlignment=HorizontalAlignment.Left};Grid.SetColumn(keys,2);columns.Children.Add(keys);
         Grid.SetRow(columns,1);root.Children.Add(columns);
 
+        var search=new TextBox{Watermark="搜索命令、分类或快捷键",Margin=new Thickness(0,0,0,8)};
+        var commandColumn=new StackPanel{Spacing=4};
+        var caption=columns.Children[0];columns.Children.Remove(caption);
+        commandColumn.Children.Add(search);commandColumn.Children.Add(caption);columns.Children.Add(commandColumn);
+        scope.VerticalAlignment=keys.VerticalAlignment=VerticalAlignment.Bottom;
+        var rows=new List<(ShortcutAction Action,Control Row,TextBlock Group)>();
         foreach(var group in ShortcutCatalog.Actions.GroupBy(a=>a.Category))
         {
-            _shortcutRows.Children.Add(new TextBlock{Text=group.Key,FontSize=11,FontWeight=FontWeight.SemiBold,Classes={"hint"},Margin=new Thickness(8,14,0,4)});
-            foreach(var action in group)_shortcutRows.Children.Add(BuildShortcutRow(action));
+            var label=new TextBlock{Text=group.Key,FontSize=11,FontWeight=FontWeight.SemiBold,Classes={"hint"},Margin=new Thickness(8,14,0,4)};
+            _shortcutRows.Children.Add(label);
+            foreach(var action in group){
+                var row=BuildShortcutRow(action);_shortcutRows.Children.Add(row);
+                rows.Add((action,row,label));
+            }
         }
+        search.TextChanged+=(_,_)=>{
+            string keyword=search.Text?.Trim()??"";
+            foreach(var (action,row,group) in rows){
+                var shortcut=ShortcutCatalog.Describe(_bindings[action.Id],_macOs);
+                row.IsVisible=(action.Category+" "+action.Title+" "+shortcut+" "+_bindings[action.Id]).Contains(keyword,StringComparison.OrdinalIgnoreCase);
+            }
+            foreach(var group in rows.GroupBy(r=>r.Group))group.Key.IsVisible=group.Any(r=>r.Row.IsVisible);
+        };
         var scroll=new ScrollViewer{Content=_shortcutRows,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
         Grid.SetRow(scroll,2);root.Children.Add(scroll);
         var fade=new Border{Classes={"scrollFade"},Margin=new Thickness(0,0,14,0)};
@@ -215,7 +264,8 @@ public sealed class SettingsWindow : Window
     {
         if(_saving)return;
         if(string.IsNullOrWhiteSpace(_fontFamily.Text)){SetStatus("字体不能为空。",true);return;}
-        if(!double.TryParse(_fontSize.Text,out var fontSize)||fontSize is <10 or >30){SetStatus("字号必须在 10–30 之间。",true);return;}
+        try{_=new FontFamily(_fontFamily.Text.Trim());}catch(ArgumentException){SetStatus("请输入有效的字体名称。",true);return;}
+        if(!double.TryParse(_fontSize.Text,out var fontSize)||fontSize is not (>=10 and <=30)){SetStatus("字号必须在 10–30 之间。",true);return;}
         var seen=new Dictionary<string,string>();
         foreach(var action in ShortcutCatalog.Actions)
         {
@@ -242,6 +292,8 @@ public sealed class SettingsWindow : Window
             _settings.FontSize=fontSize;
             _settings.WordWrap=_wordWrap.IsChecked==true;
             _settings.LineNumbers=_lineNumbers.IsChecked==true;
+            _settings.HighlightCurrentLine=_currentLine.IsChecked==true;
+            _settings.AutoCompletion=_autoComplete.IsChecked==true;
             _settings.ContinueOnScriptError=_continueOnError.IsChecked==true;
             _settings.PersistLogs=_persistLogs.IsChecked==true;
             _settings.Shortcuts=shortcuts;
@@ -263,7 +315,7 @@ public sealed class SettingsWindow : Window
 
     private static void AddOptionRow(StackPanel panel,CheckBox option)
     {
-        option.Margin=new Thickness(140,0,0,12);
+        option.Margin=new Thickness(140,0,0,5);
         panel.Children.Add(option);
     }
 }

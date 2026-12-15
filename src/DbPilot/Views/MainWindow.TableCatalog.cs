@@ -16,6 +16,7 @@ public sealed partial class MainWindow
         WorkspaceModeTabs.SelectedIndex=catalog?0:1;
         _changingWorkspaceMode=false;
         TableCatalogPanel.IsVisible=catalog;
+        UpdatePageActions();
         StartPanel.IsVisible=!catalog&&!_vm.HasTab;
     }
     private async void ChangeWorkspaceMode(object? sender,SelectionChangedEventArgs e)
@@ -149,7 +150,10 @@ public sealed partial class MainWindow
     }
     private async Task OpenDesigner(ConnectionProfile profile,DbObject table)
     {
+        if(!IsTableObject(table)){_vm.Log("请选择数据表。");return;}
         try{
+            if(!FlushGridEdits())return;
+            _vm.EnsureObjectHasNoDrafts(profile,table);
             await using var provider=DbProviderFactory.Create(profile);
             await new ObjectDesignerWindow(provider,profile.Kind,table.Database,table,async sql=>{
                 if(!await _vm.ExecuteDdlAsync(profile,sql))return false;
@@ -180,12 +184,12 @@ public sealed partial class MainWindow
     private async Task OpenDatabaseToolsTab(int index)
     {
         if(_vm.Busy)return;
-        await new DatabaseToolsWindow(_vm.Connections,_vm.CurrentProfile??_vm.Connection,(sql,profile)=>_vm.NewQuery(sql,profile),index).ShowDialog(this);
+        await new DatabaseToolsWindow(_vm.Connections,_vm.CurrentProfile??_vm.Connection,(sql,profile)=>_vm.NewQuery(sql,profile),index,TableCatalogGrid.SelectedItem as DbObject).ShowDialog(this);
     }
     private async Task OpenDatabaseToolsTab(int index,ObjectNode node)
     {
         if(_vm.Busy)return;
-        await new DatabaseToolsWindow(_vm.Connections,MenuProfile(node),(sql,profile)=>_vm.NewQuery(sql,profile),index).ShowDialog(this);
+        await new DatabaseToolsWindow(_vm.Connections,MenuProfile(node),(sql,profile)=>_vm.NewQuery(sql,profile),index,node.Object).ShowDialog(this);
     }
     private async Task OpenCatalogSelection()
     {

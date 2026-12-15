@@ -36,7 +36,12 @@ public sealed partial class MainViewModel
     {
         if(Busy)throw new InvalidOperationException("请等待当前任务完成后再切换数据库。");
         var profile=Connection??throw new InvalidOperationException("请选择连接。");EnsureConnected(profile);
-        if(Tab is {} tab){EnsureNoPendingEdits(tab);tab.Connection=CloneForDatabase(profile,database);tab.Table=null;tab.Edits=null;tab.Result=null;tab.ResultSets=[];tab.BrowseSql="";tab.Page=0;tab.Filter="";ResultChanged?.Invoke(null);}
+        if(Tab is {} tab){
+            EnsureNoPendingEdits(tab);
+            var target=CloneForDatabase(profile,database);
+            if(tab.IsTableTab)NewQuery(profile:target);
+            else{tab.Connection=target;tab.Result=null;tab.ResultSets=[];tab.ResultIndex=0;ResultChanged?.Invoke(null);}
+        }
         _selectedDatabases[profile.Id]=database;Log("当前数据库 · "+database);
     }
     public Task<bool> ExecuteDdlAsync(ConnectionProfile profile,string sql)
@@ -55,7 +60,7 @@ public sealed partial class MainViewModel
     }
     public void InvalidateObject(ConnectionProfile profile,DbObject table)
     {
-        foreach(var tab in Tabs.Where(t=>t.Connection?.Id==profile.Id&&t.Table is {} obj&&obj.Database==table.Database&&obj.Schema==table.Schema&&obj.Name==table.Name)){tab.Table=null;tab.Edits=null;tab.Result=null;tab.ResultSets=[];tab.BrowseSql="";}
+        foreach(var tab in Tabs.Where(t=>t.Connection?.Id==profile.Id&&t.Table is {} obj&&obj.Database==table.Database&&obj.Schema==table.Schema&&obj.Name==table.Name)){tab.ClearBrowseState();tab.Result=null;tab.ResultSets=[];}
         ResultChanged?.Invoke(Tab?.Result);
     }
 }

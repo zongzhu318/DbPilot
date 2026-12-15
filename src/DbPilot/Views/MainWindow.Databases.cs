@@ -15,6 +15,7 @@ public sealed partial class MainWindow
     private void UpdateConnectionControls()
     {
         if(DatabasePicker is null)return;var p=_vm.Connection;
+        ConnectionDot.Fill=Avalonia.Media.Brush.Parse(p is null?"#8C99AA":_vm.IsClosed(p)?"#D86B55":_vm.IsOpen(p)?"#24A36B":"#8C99AA");
         DatabasePicker.IsEnabled=p is not null&&!_vm.IsClosed(p)&&!_vm.Busy;
         FileOpenConnection.IsEnabled=p is not null&&!_vm.IsOpen(p)&&!_vm.Busy;
         FileCloseConnection.IsEnabled=p is not null&&_vm.IsOpen(p);
@@ -44,7 +45,7 @@ public sealed partial class MainWindow
     private async void ChangeDatabase(object? sender,SelectionChangedEventArgs e)
     {
         if(_loadingDatabases||DatabasePicker.SelectedItem is not string database||database==_vm.CurrentProfile?.Database)return;
-        try{if(!FlushGridEdits())throw new InvalidOperationException("请完成当前单元格输入。");_vm.SelectDatabase(database);CancelCompletion();_objectSuggestions.Clear();_columnSuggestions.Clear();WhereFilter.Text="";PageLabel.Text="第 1 页";await ShowTableCatalog();}
+        try{if(!FlushGridEdits())throw new InvalidOperationException("请完成当前单元格输入。");_vm.SelectDatabase(database);CancelCompletion();_objectSuggestions.Clear();_columnSuggestions.Clear();await ShowTableCatalog();}
         catch(Exception ex){_vm.Log(ex.Message);_loadingDatabases=true;DatabasePicker.SelectedItem=_vm.CurrentProfile?.Database;_loadingDatabases=false;}
     }
     private async void ReloadDatabases(object? sender,RoutedEventArgs e)=>await RefreshDatabasePicker(true);

@@ -2,99 +2,257 @@ using System.Collections.ObjectModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Data;
+using Avalonia.Input;
+using Avalonia.Layout;
 using DbPilot.Models;
 using DbPilot.Providers;
 using DbPilot.Services;
 
 namespace DbPilot.Views;
+
 public sealed class ObjectDesignerWindow : Window
 {
+    private readonly IDbProvider _provider;
+    private readonly DatabaseKind _kind;
+    private readonly string _database;
+    private readonly DbObject? _selected;
+    private readonly Func<string,Task<bool>>? _execute;
+    private readonly ObservableCollection<FieldDefinition> _fields=[];
+    private IReadOnlyList<ColumnInfo>? _original;
+    private readonly ComboBox _operation=new(){Width=154};
+    private readonly TextBox _schema=new(){Width=136,Watermark="Schema"};
+    private readonly TextBox _name=new(){Width=230,Watermark="表名"};
+    private readonly TextBox _extra=new(){Width=186};
+    private readonly CheckBox _unique=new(){Content="唯一索引",VerticalAlignment=VerticalAlignment.Center};
+    private readonly TextBox _expression=new(){AcceptsReturn=true,FontFamily=new("Menlo,Consolas,monospace")};
+    private readonly DataGrid _grid=new(){AutoGenerateColumns=false,CanUserResizeColumns=true,CanUserSortColumns=false,GridLinesVisibility=DataGridGridLinesVisibility.All,RowHeight=32,ColumnHeaderHeight=32,BorderThickness=new Thickness(0)};
+    private readonly TextBox _preview=new(){AcceptsReturn=true,IsReadOnly=true,FontFamily=new("Menlo,Consolas,monospace"),FontSize=13,Padding=new Thickness(12),Watermark="点击“生成 SQL”预览本次操作。"};
+    private readonly TextBlock _status=DialogUi.Status();
+    private readonly TextBlock _summary=DialogUi.Status();
+    private readonly ListBox _indexes=new(){Classes={"flat"}};
+    private readonly TabControl _tabs=new();
+    private readonly CancellationTokenSource _lifetime=new();
+    private readonly Button _save=new(){Classes={"primary"},MinWidth=98};
+    private bool _executing;
+    private string Operation=>_operation.SelectedItem?.ToString()??"";
+
     public ObjectDesignerWindow(IDbProvider provider,DatabaseKind kind,string database,DbObject? selected,Func<string,Task<bool>>? execute=null,bool createOnly=false)
     {
-        Title=(createOnly?"新建表":"对象设计器")+" · "+database;Width=1000;Height=700;WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        Classes.Add("dialog");
-        DialogUi.EnableEscapeToClose(this);
-        var actions=new[]{"创建表","创建视图","创建索引","新增字段","修改字段","删除字段","删除索引","删除表","删除视图"}.ToList();
-        if(kind==DatabaseKind.TDengine)actions.AddRange(["创建超级表","创建子表","新增标签","删除标签","设置 TTL"]);
-        if(createOnly)actions=actions.Where(a=>a is "创建表" or "创建超级表" or "创建子表").ToList();
-        var action=new ComboBox{ItemsSource=actions,SelectedIndex=0,Width=160};
-        var schema=new TextBox{Text=selected?.Schema??(kind==DatabaseKind.PostgreSQL?"public":kind==DatabaseKind.SqlServer?"dbo":""),Watermark="Schema",Width=140};
-        var name=new TextBox{Text=selected?.Name??"new_table",Watermark="对象名",Width=240};
-        var extra=new TextBox{Watermark="索引名 / 超级表名 / TTL 天数",Width=280};
-        var expression=new TextBox{AcceptsReturn=true,Height=76};
-        var fields=new ObservableCollection<FieldDefinition>{new(){Name=kind==DatabaseKind.TDengine?"ts":"id",Type=kind==DatabaseKind.TDengine?"TIMESTAMP":"INT",Nullable=false,PrimaryKey=kind!=DatabaseKind.TDengine}};
-        var grid=new DataGrid{ItemsSource=fields,AutoGenerateColumns=false,CanUserResizeColumns=true,BorderThickness=new Thickness(0)};
-        foreach(var (label,path) in new[]{("名称","Name"),("类型","Type"),("默认表达式","Default")})grid.Columns.Add(new DataGridTextColumn{Header=label,Binding=new Binding(path){Mode=BindingMode.TwoWay},Width=new DataGridLength(190)});
-        foreach(var (label,path) in new[]{("允许 NULL","Nullable"),("主键","PrimaryKey"),("标签","Tag")})grid.Columns.Add(new DataGridCheckBoxColumn{Header=label,Binding=new Binding(path){Mode=BindingMode.TwoWay}});
-        if(kind!=DatabaseKind.TDengine)grid.Columns.Add(new DataGridCheckBoxColumn{Header="自增",Binding=new Binding("Identity"){Mode=BindingMode.TwoWay}});
-        var preview=new TextBox{AcceptsReturn=true,IsReadOnly=true,FontFamily=new("Consolas,monospace"),Watermark="生成的 SQL 将显示在这里…"};
-        var status=DialogUi.Status();
+        _provider=provider;_kind=kind;_database=database;_selected=selected;_execute=execute;
+        bool existing=selected is not null;
+        bool td=kind==DatabaseKind.TDengine;
+        var title=existing?"设计表":"新建表";
+        Title=title+" · "+(selected?.ToString()??database);
+        Width=1060;Height=740;MinWidth=874;MinHeight=586;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        Classes.Add("dialog");DialogUi.EnableEscapeToClose(this);
+        _schema.Text=selected?.Schema??(kind==DatabaseKind.PostgreSQL?"public":kind==DatabaseKind.SqlServer?"dbo":"");
+        _name.Text=selected?.Name??"new_table";
+        _schema.IsReadOnly=_name.IsReadOnly=existing;
+        var actions=existing?new List<string>{"设计表"}:new List<string>{"创建表"};
+        if(!createOnly){
+            if(!td)actions.AddRange(["创建索引","删除索引"]);
+            if(!existing)actions.AddRange(["创建视图","删除视图"]);
+            actions.Add("删除表");
+        }
+        if(td){
+            if(!existing)actions.AddRange(["创建超级表","创建子表"]);
+            if(!createOnly)actions.Add("设置 TTL");
+        }
+        _operation.ItemsSource=actions;_operation.SelectedIndex=0;
+        var band=Row(_operation);
+        if(kind is DatabaseKind.PostgreSQL or DatabaseKind.SqlServer){band.Children.Add(Hint("架构"));band.Children.Add(_schema);}
+        band.Children.Add(Hint("名称"));band.Children.Add(_name);band.Children.Add(_extra);band.Children.Add(_unique);
+        band.Margin=new Thickness(0,0,0,8);
+        _grid.ItemsSource=_fields;
+        DataGridTextColumn TextColumn(string title,string property,double width)=>new(){Header=title,Binding=new Binding(property){Mode=BindingMode.TwoWay},Width=new DataGridLength(width)};
+        DataGridCheckBoxColumn Flag(string title,string property,double width)=>new(){Header=title,Binding=new Binding(property){Mode=BindingMode.TwoWay},Width=new DataGridLength(width)};
+        var indexed=Flag("索引列","Indexed",90);_grid.Columns.Add(indexed);
+        var fieldName=TextColumn("字段名","Name",190);_grid.Columns.Add(fieldName);
+        _grid.Columns.Add(TextColumn("数据类型","Type",170));
+        if(!td){
+            _grid.Columns.Add(Flag("允许 NULL","Nullable",112));
+            _grid.Columns.Add(Flag("主键","PrimaryKey",80));
+            _grid.Columns.Add(Flag("自增","Identity",80));
+            _grid.Columns.Add(TextColumn("默认表达式","Default",166));
+        }else _grid.Columns.Add(Flag("标签","Tag",86));
+        if(kind==DatabaseKind.MySQL)_grid.Columns.Add(TextColumn("注释","Comment",184));
 
-        var band=new WrapPanel{Margin=new Thickness(0,0,0,10)};
-        band.Children.Add(MiniField("操作",action));
-        band.Children.Add(MiniField("Schema",schema));
-        band.Children.Add(MiniField("对象名",name));
-        band.Children.Add(MiniField("索引名 / 超级表名 / TTL 天数",extra));
-        var expressionField=new StackPanel{Spacing=4,Margin=new Thickness(0,0,0,12)};
-        expressionField.Children.Add(new TextBlock{Text="视图 SELECT / 子表 TAGS 值表达式（不含括号）",Classes={"hint"}});
-        expressionField.Children.Add(expression);
-        var fieldsPanel=new Border{Classes={"flatPanel"},Padding=new Thickness(0),Margin=new Thickness(0,0,0,12),Child=grid};
-        var body=new Grid{RowDefinitions=new RowDefinitions("Auto,Auto,*,2*"),Margin=new Thickness(24,16,24,8)};
-        body.Children.Add(band);
-        Grid.SetRow(expressionField,1);body.Children.Add(expressionField);
-        Grid.SetRow(fieldsPanel,2);body.Children.Add(fieldsPanel);
-        Grid.SetRow(preview,3);body.Children.Add(preview);
+        var add=DialogUi.Secondary("＋ 新增字段",()=>Insert(false));
+        var copy=DialogUi.Secondary("复制字段",()=>Insert(true));
+        var remove=DialogUi.Secondary("移除字段",()=>{
+            if(Commit() && _grid.SelectedItem is FieldDefinition field)_fields.Remove(field);
+        });
+        var up=DialogUi.Secondary("上移",()=>Move(-1));var down=DialogUi.Secondary("下移",()=>Move(1));
+        up.IsVisible=down.IsVisible=!existing;
+        var types=new ComboBox{Width=164,PlaceholderText="快速设置类型",ItemsSource=Types()};
+        types.SelectionChanged+=(_,_)=>{
+            if(types.SelectedItem is not string type || !Commit())return;
+            if(_grid.SelectedItem is FieldDefinition field){
+                field.Type=type;
+                int i=_fields.IndexOf(field);_fields[i]=field;_grid.SelectedItem=field;
+                InvalidatePreview();
+            }else DialogUi.Error(_status,"请先选中字段。");
+            types.SelectedIndex=-1;
+        };
+        var toolbar=Row(add,copy,remove,up,down,types,_summary);
+        toolbar.Margin=new Thickness(0,6,0,8);
+        var fieldBody=new Grid{RowDefinitions=new("Auto,*,Auto")};
+        fieldBody.Children.Add(toolbar);
+        var frame=new Border{Classes={"flatPanel"},Padding=new Thickness(0),Child=_grid};
+        Grid.SetRow(frame,1);fieldBody.Children.Add(frame);
+        var hint=Hint("双击编辑字段。主键自动设为非空，默认值填写 SQL 表达式。");
+        hint.Margin=new Thickness(2,6,0,0);Grid.SetRow(hint,2);fieldBody.Children.Add(hint);
+        var fieldsTab=new TabItem{Header="字段",Content=fieldBody};
+        var indexesTab=new TabItem{Header="索引",Content=_indexes,IsVisible=existing&&!td};
+        var expressionTab=new TabItem{Header="表达式",Content=_expression};
+        var tabs=new[]{fieldsTab,indexesTab,expressionTab};
+        _tabs.ItemsSource=tabs;_tabs.SelectedIndex=0;
+        _indexes.SelectionChanged+=(_,_)=>{if(_indexes.SelectedItem is IndexInfo idx && Operation=="删除索引")_extra.Text=idx.Name;};
 
-        var add=DialogUi.Secondary("新增字段",()=>fields.Add(new()));
-        var remove=DialogUi.Secondary("移除所选字段",()=>{if(grid.SelectedItem is FieldDefinition f)fields.Remove(f);});
-        var load=new Button{Content="载入现有字段"};
-        load.Click+=async(_,_)=>{try{if(selected is null)return;var metadata=await provider.ColumnsAsync(selected,CancellationToken.None);fields.Clear();foreach(var c in metadata)fields.Add(new(){Name=c.Name,Type=c.Type,Nullable=c.Nullable,PrimaryKey=c.PrimaryKey,Tag=c.IsTag,Default=c.Default});DialogUi.Info(status,"已载入字段。计算列与自增属性请通过对象定义查看。");}catch(Exception ex){DialogUi.Error(status,ex.Message);}};
-        void Generate(){try{
-            preview.Text="";
-            if(!grid.CommitEdit(DataGridEditingUnit.Cell,true)||!grid.CommitEdit(DataGridEditingUnit.Row,true))throw new InvalidOperationException("请检查字段输入。");
-            var table=new DbObject(database,schema.Text?.Trim()??"",Required(name.Text),action.SelectedItem?.ToString()=="创建超级表"?"超级表":"表");
-            var cols=fields.Select(f=>new ColumnInfo(Required(f.Name),SchemaTools.ValidType(f.Type),f.PrimaryKey?false:f.Nullable,f.PrimaryKey,f.Default,"",f.Tag,IsGenerated:f.Identity,HasDefault:f.Default.Length>0,IsIdentity:f.Identity)).ToArray();
-            if(cols.Select(c=>c.Name).Distinct().Count()!=cols.Length)throw new ArgumentException("字段名重复。");
-            string q=provider.Qualified(table);var first=cols.FirstOrDefault();var indexes=string.Join(", ",cols.Select(c=>provider.Quote(c.Name)));
-            var operation=action.SelectedItem?.ToString();
-            preview.Text=operation switch{
-                "创建表" or "创建超级表"=>SchemaTools.CreateTable(provider,kind,table,cols),
-                "创建视图"=>$"CREATE VIEW {q} AS\n{Required(expression.Text)};",
-                "创建索引"=>cols.Length==0?throw new ArgumentException("请选择索引字段。"): $"CREATE INDEX {provider.Quote(Required(extra.Text))} ON {q} ({indexes});",
-                "新增字段"=>string.Join("\n",cols.Select(c=>$"ALTER TABLE {q} ADD COLUMN {SchemaTools.ColumnSql(provider,kind,c)};".Replace("ADD COLUMN",kind==DatabaseKind.SqlServer?"ADD":"ADD COLUMN"))),
-                "修改字段"=>string.Join("\n",cols.Select(c=>kind switch{
-                    DatabaseKind.MySQL=>$"ALTER TABLE {q} MODIFY COLUMN {SchemaTools.ColumnSql(provider,kind,c)};",
-                    DatabaseKind.PostgreSQL=>$"ALTER TABLE {q} ALTER COLUMN {provider.Quote(c.Name)} TYPE {c.Type};\nALTER TABLE {q} ALTER COLUMN {provider.Quote(c.Name)} {(c.Nullable?"DROP":"SET")} NOT NULL;\nALTER TABLE {q} ALTER COLUMN {provider.Quote(c.Name)} {(c.HasDefault?"SET DEFAULT "+c.Default:"DROP DEFAULT")};",
-                    DatabaseKind.SqlServer=>$"ALTER TABLE {q} ALTER COLUMN {provider.Quote(c.Name)} {c.Type} {(c.Nullable?"NULL":"NOT NULL")};\nGO\n"+SchemaTools.SqlServerDefault(provider,table,c),
-                    _=>$"ALTER TABLE {q} MODIFY COLUMN {provider.Quote(c.Name)} {c.Type};"})),
-                "删除字段"=>string.Join("\n",cols.Select(c=>$"ALTER TABLE {q} DROP COLUMN {provider.Quote(c.Name)};")),
-                "删除索引"=>kind is DatabaseKind.MySQL or DatabaseKind.SqlServer?$"DROP INDEX {provider.Quote(Required(extra.Text))} ON {q};":$"DROP INDEX {(string.IsNullOrWhiteSpace(table.Schema)?"":provider.Quote(table.Schema)+".")}{provider.Quote(Required(extra.Text))};",
-                "删除表"=>$"DROP TABLE {q};","删除视图"=>$"DROP VIEW {q};",
-                "新增标签"=>string.Join("\n",cols.Select(c=>$"ALTER STABLE {q} ADD TAG {provider.Quote(c.Name)} {c.Type};")),
-                "删除标签"=>string.Join("\n",cols.Select(c=>$"ALTER STABLE {q} DROP TAG {provider.Quote(c.Name)};")),
-                "创建子表"=>$"CREATE TABLE {q} USING {provider.Qualified(table with{Name=Required(extra.Text)})} TAGS ({Required(expression.Text)});",
-                "设置 TTL"=>int.TryParse(extra.Text,out var ttl)&&ttl>=0?$"ALTER TABLE {q} TTL {ttl};":throw new ArgumentException("TTL 必须为非负整数。"),
-                _=>throw new ArgumentException("请选择操作。")};
-            DialogUi.Info(status,operation?.StartsWith("删除")==true?"此操作会删除对象或数据。请在 SQL 编辑器中审阅后执行。":"SQL 已生成；类型转换、默认值和数据库版本需符合目标服务器要求。");
-        }catch(Exception ex){DialogUi.Error(status,ex.Message);}}
-        var generate=DialogUi.Secondary("生成 SQL",Generate);
-        var use=DialogUi.Secondary("采用 SQL",()=>{if(!string.IsNullOrWhiteSpace(preview.Text))Close(preview.Text);});
-
-        Button? create=null;
-        if(execute is not null){use.IsVisible=false;load.IsVisible=!createOnly;create=new Button{Content="创建",MinWidth=88};create.Classes.Add("primary");}
-        var footerButtons=new List<Control>{add,remove,load,generate,use};
-        if(create is not null)footerButtons.Add(create);
-        var shell=DialogUi.Shell(createOnly?"新建表":"对象设计器","数据库："+database,body,DialogUi.Footer(status,footerButtons.ToArray()));
-        if(create is not null&&execute is not null)create.Click+=async(_,_)=>{Generate();if(string.IsNullOrWhiteSpace(preview.Text))return;
-            shell.IsEnabled=false;try{if(await execute(preview.Text))Close((string?)null);else DialogUi.Error(status,"创建失败，请查看主窗口日志并修正后重试。");}catch(Exception ex){DialogUi.Error(status,ex.Message);}finally{shell.IsEnabled=true;}};
-        Content=shell;
+        void UpdateMode(){
+            bool index=Operation=="创建索引";
+            bool expression=Operation is "创建视图" or "创建子表";
+            bool fields=Operation is "创建表" or "创建超级表" or "设计表" || index;
+            _extra.IsVisible=Operation is "创建索引" or "删除索引" or "创建子表" or "设置 TTL";
+            _extra.Watermark=Operation switch{"创建子表"=>"超级表名称","设置 TTL"=>"保留天数",_=>"索引名称"};
+            _extra.Text="";_unique.IsVisible=index;
+            _expression.Watermark=Operation=="创建视图"?"输入视图的 SELECT 语句":"输入 TAGS 值，省略外层括号";
+            toolbar.IsVisible=!index || !existing;
+            indexed.IsVisible=index && existing;
+            if(td)_grid.Columns.Last().IsVisible=Operation=="创建超级表" || _selected?.Kind=="超级表";
+            foreach(var col in _grid.Columns)col.IsReadOnly=index && existing && col!=indexed;
+            hint.Text=index?(existing?"勾选要加入索引的字段，按表中字段顺序生成索引。":"按索引顺序填写字段名称。"):
+                td?"第一列使用 TIMESTAMP，超级表需要至少一个标签。":"双击编辑字段。主键自动设为非空，默认值填写 SQL 表达式。";
+            _tabs.IsVisible=fields || expression || (existing && Operation=="删除索引");
+            expressionTab.IsVisible=expression;fieldsTab.IsVisible=fields;
+            _tabs.SelectedIndex=expression?2:fields?0:1;
+            _save.Content=_execute is null?"采用 SQL":existing?"应用变更":"创建";
+            InvalidatePreview();
+        }
+        _operation.SelectionChanged+=(_,_)=>UpdateMode();
+        foreach(var box in new[]{_name,_schema,_expression,_extra})box.TextChanging+=(_,_)=>InvalidatePreview();
+        _unique.IsCheckedChanged+=(_,_)=>InvalidatePreview();
+        _fields.CollectionChanged+=(_,_)=>{_summary.Text=$"{_fields.Count} 个字段";InvalidatePreview();};
+        _grid.CellEditEnded+=(_,_)=>InvalidatePreview();
+        _grid.SelectionChanged+=(_,_)=>{copy.IsEnabled=remove.IsEnabled=_grid.SelectedItem is FieldDefinition;up.IsEnabled=_grid.SelectedIndex>0;down.IsEnabled=_grid.SelectedIndex>=0&&_grid.SelectedIndex<_fields.Count-1;};
+        if(!existing){
+            _fields.Add(new(){Name=td?"ts":"id",Type=td?"TIMESTAMP":"INT",Nullable=false,PrimaryKey=!td});
+            _grid.SelectedIndex=0;
+        }
+        UpdateMode();
+        var copySql=DialogUi.Secondary("复制 SQL",async()=>{
+            if(Generate() && Clipboard is {} clipboard){
+                try{await clipboard.SetTextAsync(_preview.Text);DialogUi.Info(_status,"已复制 SQL。");}catch(Exception ex){DialogUi.Error(_status,ex.Message);}
+            }
+        });
+        var bar=Row(new TextBlock{Text="SQL 预览",Classes={"sectionTitle"},VerticalAlignment=VerticalAlignment.Center},copySql);
+        bar.Margin=new Thickness(0,9,0,6);
+        var body=new Grid{RowDefinitions=new("Auto,2*,Auto,*"),Margin=new Thickness(20,12)};
+        body.Children.Add(band);Grid.SetRow(_tabs,1);body.Children.Add(_tabs);
+        Grid.SetRow(bar,2);body.Children.Add(bar);Grid.SetRow(_preview,3);body.Children.Add(_preview);
+        _save.Click+=async(_,_)=>await Save();
+        var generate=DialogUi.Secondary("生成 SQL",()=>Generate());
+        var footer=DialogUi.Footer(_status,DialogUi.Secondary("取消",()=>Close()),generate,_save);
+        Content=DialogUi.Shell(title+"   "+(selected?.ToString()??""),$"{kind}   /   {database}",body,footer);
+        Closing+=(_,e)=>{if(_executing)e.Cancel=true;};
+        Closed+=(_,_)=>{_lifetime.Cancel();_lifetime.Dispose();};
+        if(existing)Opened+=async(_,_)=>await LoadExisting();
     }
-    private static Control MiniField(string label,Control control)
+
+    private void InvalidatePreview()=>_preview.Text="";
+    private bool Commit()=>_grid.CommitEdit(DataGridEditingUnit.Cell,true)&&_grid.CommitEdit(DataGridEditingUnit.Row,true);
+    private void Insert(bool duplicate)
     {
-        var panel=new StackPanel{Spacing=4,Margin=new Thickness(0,0,12,0)};
-        panel.Children.Add(new TextBlock{Text=label,Classes={"hint"}});
-        panel.Children.Add(control);
-        return panel;
+        if(!Commit())return;
+        var source=_grid.SelectedItem as FieldDefinition;
+        var field=duplicate && source is not null?new FieldDefinition{Name=source.Name+"_copy",Type=source.Type,Default=source.Default,Nullable=source.Nullable,Comment=source.Comment}:new FieldDefinition();
+        int index=duplicate?_grid.SelectedIndex+1:_fields.Count;
+        _fields.Insert(index,field);
+        _grid.SelectedItem=field;_grid.CurrentColumn=_grid.Columns[1];_grid.ScrollIntoView(field,_grid.CurrentColumn);_grid.Focus();_grid.BeginEdit();
     }
-    private static string Required(string? value)=>string.IsNullOrWhiteSpace(value)?throw new ArgumentException("请填写对象、字段或表达式。"):value.Trim();
+    private void Move(int offset)
+    {
+        if(!Commit())return;
+        int from=_grid.SelectedIndex,to=from+offset;
+        if(from<0 || to<0 || to>=_fields.Count)return;
+        _fields.Move(from,to);_grid.SelectedIndex=to;
+    }
+    private async Task LoadExisting()
+    {
+        var ct=_lifetime.Token;
+        var root=(Control)Content!;root.IsEnabled=false;
+        DialogUi.Info(_status,"正在读取表结构…");
+        try{
+            var columns=await _provider.ColumnsAsync(_selected!,ct);
+            ct.ThrowIfCancellationRequested();
+            if(columns.Count==0)throw new InvalidOperationException("未读取到字段，请确认表名与访问权限。");
+            _original=columns;
+            foreach(var column in columns)_fields.Add(FieldDefinition.FromColumn(column));
+            _grid.SelectedIndex=0;
+            DialogUi.Info(_status,"已加载现有字段，保存前可预览变更。");
+            if(_kind!=DatabaseKind.TDengine){
+                var indexes=await _provider.IndexesAsync(_selected!,ct);
+                _indexes.ItemsSource=indexes.GroupBy(i=>i.Name).Select(g=>new IndexInfo(g.Key,string.Join(", ",g.Select(i=>i.Columns)),g.First().Kind)).ToArray();
+                _indexes.ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<IndexInfo>((i,_)=>i is null?new Border():Row(
+                    new TextBlock{Text=i.Name,Width=196,FontWeight=Avalonia.Media.FontWeight.SemiBold},new TextBlock{Text=i.Kind,Width=80},Hint(i.Columns)));
+                if(indexes.Count==0){_indexes.ItemTemplate=null;_indexes.ItemsSource=new[]{"暂无索引"};}
+            }
+        }catch(OperationCanceledException) when(ct.IsCancellationRequested){}
+        catch(Exception ex){DialogUi.Error(_status,(_original is null?"加载字段失败：":"加载索引失败：")+ex.Message);}
+        finally{root.IsEnabled=true;_save.IsEnabled=_original is not null;}
+    }
+    private bool Generate()
+    {
+        try{
+            InvalidatePreview();
+            if(!Commit())throw new ArgumentException("请先完成字段输入。");
+            if(_selected is not null && _original is null)throw new ArgumentException("表结构尚未载入。");
+            var table=_selected??new DbObject(_database,_schema.Text?.Trim()??"",Required(_name.Text),Operation=="创建超级表"?"超级表":"表");
+            string target=_provider.Qualified(table);
+            string IndexSql(){
+                if(_selected is not null && _fields.Any(f=>f.Indexed && (f.Original is null || f.Name!=f.Original.Name)))
+                    throw new ArgumentException("请先应用新增或重命名字段的变更，再创建索引。");
+                var columns=_fields.Where(f=>_selected is null||f.Indexed).Select(f=>_provider.Quote(Required(f.Original?.Name??f.Name))).ToArray();
+                if(columns.Length==0)throw new ArgumentException("请选择索引字段。");
+                return $"CREATE {(_unique.IsChecked==true?"UNIQUE ":"")}INDEX {_provider.Quote(Required(_extra.Text))} ON {target} ({string.Join(", ",columns)});";
+            }
+            _preview.Text=Operation switch{
+                "创建表" or "创建超级表" or "设计表"=>TableDesign.Build(_provider,_kind,table,_fields,_original),
+                "创建视图"=>$"CREATE VIEW {target} AS\n{Required(_expression.Text)};",
+                "创建索引"=>IndexSql(),
+                "删除索引"=>_kind is DatabaseKind.MySQL or DatabaseKind.SqlServer?$"DROP INDEX {_provider.Quote(Required(_extra.Text))} ON {target};":$"DROP INDEX {_provider.Quote(table.Schema)}.{_provider.Quote(Required(_extra.Text))};",
+                "删除表"=>$"DROP TABLE {target};",
+                "删除视图"=>$"DROP VIEW {target};",
+                "创建子表"=>$"CREATE TABLE {target} USING {_provider.Qualified(table with{Name=Required(_extra.Text)})} TAGS ({Required(_expression.Text)});",
+                "设置 TTL"=>int.TryParse(_extra.Text,out var ttl)&&ttl>=0?$"ALTER TABLE {target} TTL {ttl};":throw new ArgumentException("TTL 必须为非负整数。"),
+                _=>throw new ArgumentException("请选择操作。")};
+            DialogUi.Info(_status,"已生成当前操作的 SQL，请核对对象和字段。");
+            return true;
+        }catch(Exception ex){DialogUi.Error(_status,ex.Message);return false;}
+    }
+    private async Task Save()
+    {
+        if(_executing || !Generate() || _preview.Text is not {} sql)return;
+        if(_execute is null){Close(sql);return;}
+        if(_selected is not null && !await DialogUi.ConfirmAsync(this,$"即将在 {_database} 执行下列变更。结构变更可能无法回滚。\n\n{sql}",SqlTools.RequiresConfirmation(sql)?"确认删除":"应用变更","确认表结构变更"))return;
+        var root=(Control)Content!;_executing=true;root.IsEnabled=false;
+        try{
+            if(await _execute(sql)){_executing=false;Close((string?)null);}
+            else DialogUi.Error(_status,"执行失败，请查看主窗口日志并核对当前表结构。");
+        }catch(Exception ex){DialogUi.Error(_status,ex.Message);}
+        finally{_executing=false;root.IsEnabled=true;}
+    }
+    private string[] Types()=>_kind switch{
+        DatabaseKind.MySQL=>["INT","BIGINT","BIGINT UNSIGNED","VARCHAR(255)","TEXT","DECIMAL(12,2)","DATETIME","TIMESTAMP","JSON","TINYINT(1)"],
+        DatabaseKind.PostgreSQL=>["INTEGER","BIGINT","VARCHAR(255)","TEXT","NUMERIC(12,2)","TIMESTAMP","BOOLEAN","UUID","JSONB"],
+        DatabaseKind.SqlServer=>["INT","BIGINT","NVARCHAR(255)","DATETIME2","BIT","DECIMAL(12,2)","UNIQUEIDENTIFIER"],
+        _=>["TIMESTAMP","INT","BIGINT","FLOAT","DOUBLE","BOOL","VARCHAR(255)","NCHAR(64)"]
+    };
+    private static TextBlock Hint(string text)=>new(){Text=text,Classes={"hint"},VerticalAlignment=VerticalAlignment.Center};
+    private static StackPanel Row(params Control[] controls){
+        var row=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
+        foreach(var control in controls)row.Children.Add(control);
+        return row;
+    }
+    private static string Required(string? value)=>string.IsNullOrWhiteSpace(value)?throw new ArgumentException("请填写对象名称或表达式。"):value.Trim();
 }

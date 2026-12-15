@@ -21,6 +21,7 @@ VERSION="$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' src/DbPilot/DbPilot.
 [[ -n "$VERSION" ]] || { echo '无法读取 src/DbPilot/DbPilot.csproj 中的版本号' >&2; exit 1; }
 
 APP="$ROOT/artifacts/macos-dev/DbPilot Dev.app"
+mkdir -p "$ROOT/artifacts"
 PUBLISH_DIR="$(mktemp -d "$ROOT/artifacts/macos-dev-publish.XXXXXX")"
 trap 'rm -rf "$PUBLISH_DIR"' EXIT
 

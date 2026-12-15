@@ -20,7 +20,8 @@ public sealed class DatabaseToolsWindow : Window
     private readonly Action<string,ConnectionProfile> _openSql;
     private CancellationTokenSource? _operation;
     private bool _closing;
-    public DatabaseToolsWindow(IEnumerable<ConnectionProfile> profiles,ConnectionProfile? selected,Action<string,ConnectionProfile> openSql,int initialTab=0)
+    private readonly Action _updateBusy;
+    public DatabaseToolsWindow(IEnumerable<ConnectionProfile> profiles,ConnectionProfile? selected,Action<string,ConnectionProfile> openSql,int initialTab=0,DbObject? initialTable=null)
     {
         Title="数据库工具 · DbPilot";Width=1180;Height=790;MinWidth=940;MinHeight=640;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         Classes.Add("dialog");
@@ -29,7 +30,17 @@ public sealed class DatabaseToolsWindow : Window
         _openSql=openSql;var connections=profiles.ToArray();_source.ItemsSource=connections;_target.ItemsSource=connections;
         _source.SelectionChanged+=(_,_)=>{_database.Text=(_source.SelectedItem as ConnectionProfile)?.Database;_tables.ItemsSource=null;};
         _target.SelectionChanged+=(_,_)=>{_targetDatabase.Text=(_target.SelectedItem as ConnectionProfile)?.Database;_targetTables.ItemsSource=null;};
-        _source.SelectedItem=selected??connections.FirstOrDefault();_target.SelectedItem=connections.FirstOrDefault();
+        _source.SelectedItem=connections.FirstOrDefault(p=>p.Id==selected?.Id)??connections.FirstOrDefault();
+        _target.SelectedItem=connections.FirstOrDefault();
+        _database.TextChanging+=(_,_)=>_tables.ItemsSource=null;
+        _targetDatabase.TextChanging+=(_,_)=>_targetTables.ItemsSource=null;
+        if(selected is not null && (_source.SelectedItem as ConnectionProfile)?.Id==selected.Id){
+            _database.Text=selected.Database;
+            if(initialTable is not null && initialTable.Database==selected.Database){
+                _tables.ItemsSource=new[]{initialTable};_tables.SelectedIndex=0;
+                _status.Text=$"已定位 {initialTable}，加载对象可切换到同库的其他表。";
+            }
+        }
 
         var bandRows=new Grid{RowDefinitions=new("Auto,Auto")};
         var sourceRow=Row(Label("源"),_source,_database,Button("加载对象",()=>Load(false)),_tables);
@@ -40,7 +51,7 @@ public sealed class DatabaseToolsWindow : Window
 
         var tabs=new TabControl{ItemsSource=new[]{
             Tab("对象定义",Row(Button("读取原始定义",Definition),Hint("读取选中对象的原始定义，结果显示在下方预览区。"))),
-            Tab("对象设计",Row(Button("打开字段与索引设计器",Design),Hint("修改字段与索引后生成可审阅的 SQL。"))),
+            Tab("对象设计",Row(Button("设计选中表",()=>Design(true)),Button("新建对象",()=>Design(false)),Hint("修改字段与索引后生成可审阅的 SQL。"))),
             Tab("查询构建",Row(Button("选择字段、条件和排序",BuildQuery),Hint("按字段、条件与排序生成 SELECT 语句。"))),
             Tab("ER 图",Row(Button("读取当前数据库关系图",ErDiagram),Hint("最多展示 100 张表；表较多时请按数据库拆分查看。"))),
             Tab("TDengine",Row(Button("检测版本与流 / 订阅元数据",TdMetadata),Hint("检测服务器版本与流、主题、订阅元数据。"))),
@@ -51,8 +62,11 @@ public sealed class DatabaseToolsWindow : Window
             Tab("逻辑备份",Row(Button("备份当前数据库的基础表结构与数据",Backup),Hint("包含字段、主键、外键与表数据，不含视图、索引、触发器与权限。"))),
             Tab("脚本恢复",Row(Button("执行 SQL 文件",Restore),Hint("按批次执行，遇错停止；已完成批次不会自动回滚。")))
         }};
+        tabs.ItemsPanel=new Avalonia.Controls.Templates.FuncTemplate<Panel?>(()=>new WrapPanel());
         tabs.Margin=new Thickness(0,12,0,0);
+        tabs.SelectionChanged+=(_,_)=>targetRow.IsVisible=tabs.SelectedIndex is 7 or 8;
         tabs.SelectedIndex=Math.Clamp(initialTab,0,Math.Max(0,tabs.ItemCount-1));
+        targetRow.IsVisible=tabs.SelectedIndex is 7 or 8;
         _preview.Margin=new Thickness(0,12,0,0);
 
         var body=new Grid{RowDefinitions=new("Auto,Auto,*"),Margin=new Thickness(24,16,24,16)};
@@ -60,14 +74,33 @@ public sealed class DatabaseToolsWindow : Window
         Grid.SetRow(tabs,1);body.Children.Add(tabs);
         Grid.SetRow(_preview,2);body.Children.Add(_preview);
 
-        var load=DialogUi.Secondary("载入 SQL 编辑器",()=>{try{_openSql(_preview.Text??"",_previewProfile??Profile(false));}catch(Exception ex){_status.Text=ex.Message;}});
-        var cancel=DialogUi.Secondary("取消任务",()=>_operation?.Cancel());
-        Content=DialogUi.Shell("数据库工具","结构比较、数据迁移、导入导出与脚本恢复",body,DialogUi.Footer(_status,load,cancel));
+        var load=DialogUi.Primary("载入 SQL 编辑器",()=>{try{_openSql(_preview.Text??"",_previewProfile??Profile(false));Close();}catch(Exception ex){_status.Text=ex.Message;}});
+        var copy=DialogUi.Secondary("复制内容",async()=>{
+            try{if(Clipboard is {} clipboard){await clipboard.SetTextAsync(_preview.Text);_status.Text="已复制预览内容。";}}
+            catch(Exception ex){_status.Text=ex.Message;}
+        });
+        void RefreshActions(){
+            copy.IsEnabled=!string.IsNullOrWhiteSpace(_preview.Text);
+            load.IsEnabled=copy.IsEnabled&&_operation is null&&_previewProfile!=null;
+        }
+        _preview.TextChanging+=(_,_)=>RefreshActions();
+        RefreshActions();
+        var cancel=DialogUi.Secondary("关闭",()=>{if(_operation is null)Close();else _operation.Cancel();});
+        _updateBusy=()=>{
+            band.IsEnabled=tabs.IsEnabled=_operation is null;
+            cancel.Content=_operation is null?"关闭":"取消任务";
+            RefreshActions();
+        };
+        Content=DialogUi.Shell("数据库工具","结构比较、数据迁移、导入导出与脚本恢复",body,DialogUi.Footer(_status,copy,cancel,load));
         Closing+=(_,e)=>{if(_operation is not null){e.Cancel=true;_closing=true;_operation.Cancel();_status.Text="正在取消任务，请等待数据库释放资源…";}};
     }
     private static TextBlock Label(string text)=>new(){Text=text,Classes={"fieldLabel"},Width=34};
     private static TextBlock Hint(string text)=>new(){Text=text,Classes={"hint"},VerticalAlignment=VerticalAlignment.Center,MaxWidth=620};
-    private static StackPanel Row(params Control[] controls){var row=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};foreach(var c in controls)row.Children.Add(c);return row;}
+    private static WrapPanel Row(params Control[] controls){
+        var row=new WrapPanel();
+        foreach(var c in controls){c.Margin=new Thickness(0,2,8,2);row.Children.Add(c);}
+        return row;
+    }
     private static TabItem Tab(string name,Control content)=>new(){Header=name,Content=new Border{Padding=new Thickness(18,16),Child=content}};
     private Button Button(string text,Func<Task> action){var button=new Button{Content=text};button.Click+=async(_,_)=>{try{await action();}catch(Exception ex){_status.Text=ex.Message;}};return button;}
     private ConnectionProfile Profile(bool target)
@@ -80,15 +113,17 @@ public sealed class DatabaseToolsWindow : Window
     private async Task Run(Func<CancellationToken,Task> work)
     {
         if(_operation is not null)throw new InvalidOperationException("已有任务执行中。");
-        using var source=new CancellationTokenSource();_operation=source;_status.Text="正在执行…";
+        using var source=new CancellationTokenSource();_operation=source;_updateBusy();_status.Text="正在执行…";
         try{await work(source.Token);}
         catch(OperationCanceledException){_status.Text="操作已取消。";}
         catch(Exception ex){_status.Text="失败："+ex.Message;}
-        finally{_operation=null;if(_closing)Close();}
+        finally{_operation=null;_updateBusy();if(_closing)Close();}
     }
     private Task Load(bool target)=>Run(async ct=>{
         var profile=Profile(target);await using var provider=DbProviderFactory.Create(profile);var objects=await provider.ObjectsLiteAsync(profile.Database,ct);
-        var picker=target?_targetTables:_tables;picker.ItemsSource=objects;picker.SelectedIndex=objects.Count>0?0:-1;
+        var picker=target?_targetTables:_tables;
+        var last=picker.SelectedItem as DbObject;
+        picker.ItemsSource=objects;picker.SelectedItem=objects.FirstOrDefault(t=>t==last)??objects.FirstOrDefault();
         _status.Text=$"已加载 {objects.Count} 个对象。"+(profile.Kind==DatabaseKind.TDengine?" TDengine 子表请在对象树中按超级表查看。":"");
     });
     private Task Definition()=>Run(async ct=>{var profile=Profile(false);await using var provider=DbProviderFactory.Create(profile);_preview.Text=await provider.DefinitionAsync(Table(false),ct);_previewProfile=profile;_status.Text="对象定义已载入。";});
@@ -180,7 +215,7 @@ public sealed class DatabaseToolsWindow : Window
             catch(OperationCanceledException){throw;}catch(Exception ex){text.AppendLine("服务器未提供此项元数据："+ex.Message);}
             text.AppendLine();_preview.Text=text.ToString();
         }
-        _previewProfile=profile;_status.Text="版本和能力检测完成。流、主题及订阅语法由服务器版本与权限决定。";
+        _previewProfile=null;_status.Text="版本和能力检测完成。流、主题及订阅语法由服务器版本与权限决定。";
     });
     private async Task ErDiagram()
     {
@@ -194,12 +229,14 @@ public sealed class DatabaseToolsWindow : Window
         });
         if(!completed||tables.Count==0)return;var window=new VisualizationWindow();window.ShowEr(tables,keys);await window.ShowDialog(this);
     }
-    private async Task Design()
+    private async Task Design(bool existing)
     {
         if(_operation is not null)return;var profile=Profile(false);await using var provider=DbProviderFactory.Create(profile);
-        var selected=_tables.SelectedItem as DbObject;
+        var selected=existing?Table(false):null;
+        if(selected is not null && selected.Kind is not ("表" or "超级表" or "普通表" or "子表"))
+            throw new InvalidOperationException("请选择数据表，视图和其他对象可通过“对象定义”查看原始 SQL。");
         var sql=await new ObjectDesignerWindow(provider,profile.Kind,profile.Database,selected).ShowDialog<string?>(this);
-        if(sql is not null){_preview.Text=sql;_previewProfile=profile;_status.Text="设计 SQL 已生成，请载入编辑器审阅后执行。";}
+        if(sql is not null){_previewProfile=profile;_preview.Text=sql;_updateBusy();_status.Text="设计 SQL 已生成，请载入编辑器审阅后执行。";}
     }
     private async Task BuildQuery()
     {
@@ -208,7 +245,7 @@ public sealed class DatabaseToolsWindow : Window
         if(columns.Count==0)return;
         await using var builder=DbProviderFactory.Create(profile);
         var sql=await new QueryBuilderWindow(builder,profile.Kind,table,columns).ShowDialog<string?>(this);
-        if(sql is not null){_preview.Text=sql;_previewProfile=profile;_status.Text="查询 SQL 已生成。";}
+        if(sql is not null){_previewProfile=profile;_preview.Text=sql;_updateBusy();_status.Text="查询 SQL 已生成。";}
     }
     private async Task Migrate()
     {
@@ -227,7 +264,7 @@ public sealed class DatabaseToolsWindow : Window
         await Run(async ct=>{
             await using var provider=DbProviderFactory.Create(profile);await using var stream=await files[0].OpenReadAsync();using var reader=new StreamReader(stream);
             var outcomes=await ScriptRunner.RunAsync(provider,reader,profile.Kind,false,100,new UiProgress<TransferProgress>(p=>_status.Text=$"批次 {p.Rows} · {p.Stage}"),ct);
-            _preview.Text=string.Join("\n",outcomes.Select(o=>$"批次 {o.Batch} · 第 {o.Line} 行 · {o.Error??"成功"}"));_status.Text=outcomes.Any(o=>o.Error is not null)?"恢复遇错停止，请检查批次记录。":"脚本执行完成。";
+            _previewProfile=null;_preview.Text=string.Join("\n",outcomes.Select(o=>$"批次 {o.Batch} · 第 {o.Line} 行 · {o.Error??"成功"}"));_status.Text=outcomes.Any(o=>o.Error is not null)?"恢复遇错停止，请检查批次记录。":"脚本执行完成。";
         });
     }
     private async Task Backup()

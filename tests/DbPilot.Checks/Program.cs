@@ -13,7 +13,7 @@ using DbPilot.Views;
 using DbPilot.Checks;
 using Avalonia.VisualTree;
 
-if(args.Contains("--mysql-live")){Environment.ExitCode=await MySqlLiveChecks.Run();return;}
+if(args.Contains("--mysql-live")){Environment.ExitCode=await MySqlLiveChecks.Run(args.Contains("--workbench-only"));return;}
 if(args.Contains("--pgsql-live")){Environment.ExitCode=await PostgreSqlLiveChecks.Run();return;}
 if(args.Contains("--tdengine-live")){Environment.ExitCode=await TDengineLiveChecks.Run();return;}
 if(args.Contains("--catalog-live")){Environment.ExitCode=await CatalogLiveChecks.Run();return;}
@@ -188,6 +188,8 @@ Environment.SetEnvironmentVariable("DBPILOT_DATA_DIR",Path.Combine(folder,"ui"))
 await TDenginePagingChecks.Run(Check);
 await EditingChecks.Run(Check);
 await EditingViewModelChecks.Run(Check);
+await MySqlWorkflowChecks.CheckParser(Check);
+await BrowseChecks.Run(Check);
 await AdvancedChecks.Run(Check,folder);
 await DatabaseFeatureChecks.Run(Check);
 await LargeFieldChecks.Run(Check);
@@ -200,11 +202,20 @@ Check(window.FindControl<TextEditor>("SqlEditor") is not null,"main window creat
 Check(mainVm.Tabs.Count==0&&!window.FindControl<Border>("EditorPane")!.IsVisible&&!window.FindControl<Grid>("ConnectionBar")!.IsVisible&&!window.FindControl<Grid>("QueryBar")!.IsVisible&&!window.FindControl<Grid>("ResultsPane")!.IsVisible&&window.FindControl<Grid>("StartPanel")!.IsVisible,"fresh window starts on a clean empty workspace");
 window.UpdateLayout();
 Check(window.FindControl<Grid>("StartPanel")!.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text?.Contains("欢迎使用 DbPilot")==true&&t.Bounds.Width>0),"start panel renders its welcome content");
+if(Environment.GetEnvironmentVariable("DBPILOT_START_PREVIEW") is {Length:>0} startPath){
+    AvaloniaHeadlessPlatform.ForceRenderTimerTick();Dispatcher.UIThread.RunJobs();
+    using var frame=window.CaptureRenderedFrame();frame!.Save(startPath);
+}
 mainVm.NewQuery();Dispatcher.UIThread.RunJobs();
 Check(window.FindControl<Border>("EditorPane")!.IsVisible&&window.FindControl<Grid>("ConnectionBar")!.IsVisible&&window.FindControl<Grid>("QueryBar")!.IsVisible&&!window.FindControl<Grid>("StartPanel")!.IsVisible,"creating a query reveals the editor and hides the empty workspace");
 Check(window.FindControl<TextEditor>("SqlEditor")!.Text.Contains("SELECT 1"),"new SQL tab populates editor");
 Check(window.FindControl<TextEditor>("SqlEditor")!.SyntaxHighlighting is not null,"SQL syntax highlighting is configured");
 var formatEditor=window.FindControl<TextEditor>("SqlEditor")!;
+double beforeZoom=formatEditor.FontSize;
+window.FindControl<Button>("FontLarger")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+Check(formatEditor.FontSize==beforeZoom+1 && mainVm.Settings.FontSize==formatEditor.FontSize,"query toolbar increases and remembers SQL font size");
+window.FindControl<Button>("FontSmaller")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+Check(formatEditor.FontSize==beforeZoom,"query toolbar decreases SQL font size");
 formatEditor.Text="select id, name from items where id = 1";Dispatcher.UIThread.RunJobs();
 typeof(MainWindow).GetMethod("FormatSql",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.Invoke(window,[null,new Avalonia.Interactivity.RoutedEventArgs()]);
 Dispatcher.UIThread.RunJobs();
@@ -260,6 +271,7 @@ Check(mainVm.Status=="idle","clicking the table chevron toggles fields without o
 treeTableNode.Children.Clear();mainVm.Nodes.Remove(treeConnectionNode);mainVm.Connections.Remove(treeProfile);mainVm.Connection=null;Dispatcher.UIThread.RunJobs();
 CompletionChecks.Run(window,mainVm,Check);
 DatabaseFeatureChecks.RunUi(window,Check);
+DesignerChecks.Run(window,Check);
 var uiResult=new QueryResult(["id","description","quantity","happened"],[new object?[]{1,"Editable row",10,new DateTime(2026,10,18,12,0,0)},new object?[]{2,"Zebra row",20,new DateTime(2026,10,19,8,30,0)}],0,false,[typeof(int),typeof(string),typeof(int),typeof(DateTime)]);
 mainVm.Tab!.Result=uiResult;
 mainVm.Tab.Edits=new TableEditSession(uiResult,[new("id","int",false,true,"","",IsGenerated:true),new("description","text",true,false,"",""),new("quantity","int",false,false,"",""),new("happened","datetime",true,false,"","")]);
@@ -304,6 +316,7 @@ var sortHeader=editGrid.GetVisualDescendants().OfType<DataGridColumnHeader>().Fi
 var headerPoint=sortHeader.TranslatePoint(new Point(sortHeader.Bounds.Width/2,sortHeader.Bounds.Height/2),window)!.Value;
 for(int click=0;click<2;click++){window.MouseDown(headerPoint,Avalonia.Input.MouseButton.Left);window.MouseUp(headerPoint,Avalonia.Input.MouseButton.Left);Dispatcher.UIThread.RunJobs();}
 Check((int)displayedRows[0].Row[0]==2,"column-header sorting reorders displayed row adapters");
+BrowseChecks.RunUi(window,mainVm,Check);
 LargeFieldChecks.RunUi(window,mainVm,retainedTab,Check);
 var previewPath=Environment.GetEnvironmentVariable("DBPILOT_PREVIEW");
 if(!string.IsNullOrEmpty(previewPath)) {
@@ -320,12 +333,18 @@ if(!string.IsNullOrEmpty(darkPreview)){
 var dialog=new ConnectionDialog();dialog.Show(window);Dispatcher.UIThread.RunJobs();
 Check(dialog.IsVisible,"connection dialog opens without XAML or binding exceptions");
 Check(dialog.GetVisualDescendants().OfType<CheckBox>().Any(c=>c.Content?.ToString()?.Contains("RSA")==true&&c.IsChecked==true),"new connection defaults to MySQL RSA public key retrieval");
-var toolsWindow=new DatabaseToolsWindow([profile],profile,(_,_)=>{});toolsWindow.Show(window);Dispatcher.UIThread.RunJobs();
+var toolsTable=new DbObject("shop","public","orders","表");
+var toolsWindow=new DatabaseToolsWindow([profile],DbPilot.ViewModels.MainViewModel.CloneForDatabase(profile,"shop"),(_,_)=>{},initialTable:toolsTable);toolsWindow.Show(window);Dispatcher.UIThread.RunJobs();
+Check(toolsWindow.GetVisualDescendants().OfType<ComboBox>().Any(c=>toolsTable.Equals(c.SelectedItem)) &&
+    toolsWindow.GetVisualDescendants().OfType<TextBox>().Any(t=>t.Watermark=="源数据库"&&t.Text=="shop"),
+    "database tools preserves the active database and table of a cloned connection");
+Check(!toolsWindow.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()=="载入 SQL 编辑器").IsEnabled,
+    "database tools disables loading an empty SQL preview");
 var toolTabs=toolsWindow.GetVisualDescendants().OfType<TabControl>().First();
 for(int i=0;i<toolTabs.ItemCount;i++){toolTabs.SelectedIndex=i;Dispatcher.UIThread.RunJobs();}
 Check(toolTabs.ItemCount>=10&&toolsWindow.IsVisible,"database tools window constructs every feature tab without database access");
 var toolsPreview=Environment.GetEnvironmentVariable("DBPILOT_TOOLS_PREVIEW");
-if(!string.IsNullOrEmpty(toolsPreview)){toolTabs.SelectedIndex=0;Dispatcher.UIThread.RunJobs();using var frame=toolsWindow.CaptureRenderedFrame();frame!.Save(toolsPreview);}
+if(!string.IsNullOrEmpty(toolsPreview)){toolTabs.SelectedIndex=0;Dispatcher.UIThread.RunJobs();toolsWindow.UpdateLayout();AvaloniaHeadlessPlatform.ForceRenderTimerTick();Dispatcher.UIThread.RunJobs();using var frame=toolsWindow.CaptureRenderedFrame();frame!.Save(toolsPreview);}
 toolsWindow.Close();
 await using(var provider=DbProviderFactory.Create(new(){Kind=DatabaseKind.PostgreSQL})){
     var designer=new ObjectDesignerWindow(provider,DatabaseKind.PostgreSQL,"sandbox",null);designer.Show(window);Dispatcher.UIThread.RunJobs();
@@ -370,6 +389,16 @@ applySettings.Invoke(window,[]);Dispatcher.UIThread.RunJobs();
 var settingsToSave=new AppSettings();bool settingsSaved=false;
 var settingsWindow=new SettingsWindow(settingsToSave,()=>{settingsSaved=true;return Task.CompletedTask;});
 settingsWindow.Show(window);settingsWindow.Activate();Dispatcher.UIThread.RunJobs();
+var fontPreview=settingsWindow.GetVisualDescendants().OfType<TextEditor>().Single();
+Check(fontPreview.FontSize==AppSettings.DefaultEditorSize && fontPreview.Options.HighlightCurrentLine,"SQL settings preview reflects the default typography and current-line highlight");
+if(Environment.GetEnvironmentVariable("DBPILOT_FONT_PREVIEW") is {} fontPreviewPath){
+    settingsWindow.UpdateLayout();AvaloniaHeadlessPlatform.ForceRenderTimerTick();Dispatcher.UIThread.RunJobs();
+    using var frame=settingsWindow.CaptureRenderedFrame();frame!.Save(fontPreviewPath);
+}
+var fontSizeBox=(TextBox)typeof(SettingsWindow).GetField("_fontSize",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.GetValue(settingsWindow)!;
+fontSizeBox.Text="18";Dispatcher.UIThread.RunJobs();
+Check(fontPreview.FontSize==18 && settingsToSave.FontSize==AppSettings.DefaultEditorSize,"font size previews without changing saved settings");
+settingsWindow.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Content?.ToString()?.StartsWith("输入时自动提示")==true).IsChecked=false;
 settingsWindow.GetVisualDescendants().OfType<TabControl>().First().SelectedIndex=1;Dispatcher.UIThread.RunJobs();
 var gestureButtons=(Dictionary<string,Button>)typeof(SettingsWindow).GetField("_gestureButtons",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.GetValue(settingsWindow)!;
 var shortcutBindings=(Dictionary<string,string?>)typeof(SettingsWindow).GetField("_bindings",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.GetValue(settingsWindow)!;
@@ -382,6 +411,7 @@ Press(settingsWindow,Key.F12,RawInputModifiers.None);Dispatcher.UIThread.RunJobs
 Check(shortcutBindings["view.sidebar"]=="F12","settings captures a new shortcut");
 settingsWindow.GetVisualDescendants().OfType<Button>().First(b=>b.Content?.ToString()=="保存设置").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));Dispatcher.UIThread.RunJobs();
 Check(settingsSaved&&settingsWindow.Saved&&!settingsWindow.IsVisible,"settings window saves through the provided callback");
+Check(!settingsToSave.AutoCompletion && settingsToSave.FontSize==18,"editor preferences are saved together");
 Check(settingsToSave.Shortcuts.Count==1&&settingsToSave.Shortcuts.GetValueOrDefault("view.sidebar")=="F12","settings persist only non-default shortcut overrides");
 ShortcutChecks.Run(window,mainVm,Check);
 retainedTab.Edits.Revert();foreach(var tab in mainVm.Tabs)tab.SavedSql=tab.Sql;window.Close();Dispatcher.UIThread.RunJobs();

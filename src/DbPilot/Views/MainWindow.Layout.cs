@@ -8,9 +8,8 @@ public sealed partial class MainWindow
     private double _editorRatioBeforeCollapse=2.0/3;
     private GridLength _expandedEditorHeight=new(2,GridUnitType.Star);
     private GridLength _expandedResultsHeight=new(3,GridUnitType.Star);
-    private (bool Sidebar,bool Editor,bool Logs)? _focusLayout;
-    private bool _editorExpanded=true;
-    private bool _autoEditorHidden;
+    private (bool Sidebar,bool Logs)? _focusLayout;
+    private bool ShouldShowEditor=>_focusLayout is null && _vm.Tab is {} tab && (tab.EditorVisible??tab.IsQueryTab);
     private void SetSidebarVisible(bool visible)
     {
         if(!visible && SidebarPanel.IsVisible && WorkspaceGrid.ColumnDefinitions[0].ActualWidth>0)
@@ -21,7 +20,7 @@ public sealed partial class MainWindow
     }
     private void SetEditorVisible(bool visible,bool remember=true)
     {
-        if(remember){_editorExpanded=visible;_autoEditorHidden=false;}
+        if(remember && _vm.Tab is {} tab)tab.EditorVisible=visible;
         bool effective=visible&&_vm.HasTab;
         if(!effective && EditorPane.IsVisible){
             _expandedEditorHeight=EditorWorkspaceGrid.RowDefinitions[2].Height;
@@ -32,6 +31,7 @@ public sealed partial class MainWindow
         EditorWorkspaceGrid.RowDefinitions[2].Height=effective?_expandedEditorHeight:new GridLength(0);
         EditorWorkspaceGrid.RowDefinitions[3].Height=new GridLength(effective?4:0);
         EditorWorkspaceGrid.RowDefinitions[4].Height=effective?_expandedResultsHeight:new GridLength(1,GridUnitType.Star);
+        UpdatePageActions();
         EditorToggleLabel.Text=effective?"收起 SQL":"展开 SQL";
     }
     private void UpdateWorkspaceState()
@@ -41,23 +41,45 @@ public sealed partial class MainWindow
         QueryBar.IsVisible=hasTab;
         ResultsPane.IsVisible=hasTab;
         StartPanel.IsVisible=!hasTab&&!TableCatalogPanel.IsVisible;
-        TaskLogPanel.IsVisible=hasTab||TaskLogPanel.IsExpanded;
-        SetEditorVisible(_editorExpanded&&!_autoEditorHidden,remember:false);
+        TaskLogPanel.IsVisible=_focusLayout is null && (hasTab||TaskLogPanel.IsExpanded);
+        SetEditorVisible(ShouldShowEditor,remember:false);
         UpdateEditControls();
     }
-    private void ClearFocusState(){_focusLayout=null;FocusModeLabel.Text="专注模式";}
-    private void ToggleSidebar(object? sender,RoutedEventArgs e){ClearFocusState();SetSidebarVisible(!SidebarPanel.IsVisible);}
+    private void ClearFocusState()
+    {
+        if(_focusLayout is not {} previous)return;
+        _focusLayout=null;
+        FocusModeLabel.Text="专注";
+        SetSidebarVisible(previous.Sidebar);
+        SetEditorVisible(ShouldShowEditor,remember:false);
+        TaskLogPanel.IsVisible=_vm.HasTab||previous.Logs;
+        TaskLogPanel.IsExpanded=previous.Logs;
+    }
+    private void ToggleSidebar(object? sender,RoutedEventArgs e)
+    {
+        bool show=!SidebarPanel.IsVisible;
+        ClearFocusState();
+        SetSidebarVisible(show);
+    }
     private void ToggleEditor(object? sender,RoutedEventArgs e)
     {
+        bool show=!EditorPane.IsVisible;
         ClearFocusState();
-        if(_autoEditorHidden){_autoEditorHidden=false;SetEditorVisible(true);return;}
-        SetEditorVisible(!_editorExpanded);
+        SetEditorVisible(show);
+        if(EditorPane.IsVisible)SqlEditor.Focus();
     }
     private void ToggleLogs(object? sender,RoutedEventArgs e){TaskLogPanel.IsVisible=true;TaskLogPanel.IsExpanded=!TaskLogPanel.IsExpanded;}
     private void ToggleFocusMode(object? sender,RoutedEventArgs e)
     {
-        if(_focusLayout is {} previous){SetSidebarVisible(previous.Sidebar);SetEditorVisible(previous.Editor);TaskLogPanel.IsVisible=true;TaskLogPanel.IsExpanded=previous.Logs;ClearFocusState();}
-        else{_focusLayout=(SidebarPanel.IsVisible,_editorExpanded,TaskLogPanel.IsExpanded);SetSidebarVisible(false);SetEditorVisible(false);TaskLogPanel.IsExpanded=false;TaskLogPanel.IsVisible=false;FocusModeLabel.Text="退出专注";}
+        if(_focusLayout is not null)ClearFocusState();
+        else{
+            _focusLayout=(SidebarPanel.IsVisible,TaskLogPanel.IsExpanded);
+            SetSidebarVisible(false);
+            SetEditorVisible(false,remember:false);
+            TaskLogPanel.IsExpanded=false;
+            TaskLogPanel.IsVisible=false;
+            FocusModeLabel.Text="退出专注";
+        }
     }
     private void CaptureWorkspaceLayout()
     {

@@ -14,7 +14,7 @@ public sealed class ResultRow(DataRowView view) : Observable,IEditableObject
         get=>view[index] is DBNull ? null : view[index];
         set{view[index]=value??DBNull.Value;Refresh();}
     }
-    internal void Refresh()=>Changed("Item[]");
+    internal void Refresh(){Changed("Item[]");Changed(nameof(Row));}
     public void BeginEdit()=>view.BeginEdit();
     public void EndEdit()=>view.EndEdit();
     public void CancelEdit()=>view.CancelEdit();
@@ -27,7 +27,7 @@ public sealed class ResultRows : ObservableCollection<ResultRow>,IDisposable
     public ResultRows(DataView view){_view=view;Reconcile();view.ListChanged+=ViewChanged;}
     private void ViewChanged(object? sender,ListChangedEventArgs e)
     {
-        if(e.ListChangedType==ListChangedType.ItemChanged){foreach(var row in this)row.Refresh();}
+        if(e.ListChangedType==ListChangedType.ItemChanged && e.NewIndex>=0 && e.NewIndex<Count)this[e.NewIndex].Refresh();
         else Reconcile();
     }
     private void Reconcile()

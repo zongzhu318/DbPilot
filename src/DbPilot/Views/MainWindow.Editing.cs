@@ -14,7 +14,7 @@ public sealed partial class MainWindow
         int index=Results.Columns.IndexOf(column);var tab=_vm.Tab;var session=tab?.Edits;
         if(tab?.Result is not {} result || index<0 || index>=result.Columns.Count)return;
         var value=selected[index];var raw=PreviewedRawValue(tab,selected,index);
-        bool writable=!_vm.Busy&&session is {CommitUncertain:false}&&session.CanEditColumn(index);
+        bool writable=!_vm.Busy&&!Results.IsReadOnly&&session is {CommitUncertain:false}&&session.CanEditColumn(index);
         bool previewed=tab.PreviewColumns?.Contains(index)==true;
         var window=DialogUi.Dialog("字段详情 · "+result.Columns[index],880,620);
         var text=new TextBox{Text=DetailText(previewed?raw??value:value),AcceptsReturn=true,TextWrapping=Avalonia.Media.TextWrapping.Wrap,IsReadOnly=!writable,FontFamily=new("Consolas,monospace")};
@@ -83,15 +83,19 @@ public sealed partial class MainWindow
     {
         var session=_vm.Tab?.Edits;EditToolbar.IsVisible=session is not null;bool writable=session is {CommitUncertain:false} && !_vm.Busy && (_vm.Tab?.Connection is not {} connection || !_vm.IsClosed(connection));
         Results.IsReadOnly=!writable;Results.IsEnabled=!_vm.Busy;
-        QueryTabs.IsEnabled=!_vm.Busy;ConnectionPicker.IsEnabled=!_vm.Busy;
+        ResultPicker.IsEnabled=!_vm.Busy;QueryTabs.IsEnabled=!_vm.Busy;ConnectionPicker.IsEnabled=!_vm.Busy;
         bool browse=!_vm.Busy && _vm.Tab?.Table is not null && _vm.Tab.Connection is {} profile && !_vm.IsClosed(profile);
-        WhereFilter.IsEnabled=browse;ApplyFilterButton.IsEnabled=browse;
+        BrowseBar.IsVisible=_vm.Tab?.IsTableTab==true;
+        BrowseBar.IsEnabled=browse;
+        RefreshPageButton.IsEnabled=browse;PageSize.IsEnabled=browse;
+        FirstPageButton.IsEnabled=browse&&_vm.Tab!.Page>0;
         PreviousPageButton.IsEnabled=browse&&_vm.Tab!.Page>0;
-        NextPageButton.IsEnabled=browse&&(_vm.Tab!.Result?.Rows.Count??0)>=_vm.Tab.PageSize;
+        NextPageButton.IsEnabled=browse&&_vm.Tab!.HasNextPage;
         bool hasTab=_vm.Tab is not null;
         ExecuteSqlButton.IsEnabled=hasTab&&!_vm.Busy;StopSqlButton.IsEnabled=_vm.Busy;
         FormatSqlButton.IsEnabled=hasTab&&!_vm.Busy;SaveScriptButton.IsEnabled=hasTab&&!_vm.Busy;ExportResultButton.IsEnabled=hasTab&&!_vm.Busy;
         EditorToggleButton.IsEnabled=hasTab;
+        UpdatePageActions();
         AddRowButton.IsEnabled=writable;DeleteRowButton.IsEnabled=writable;NullCellButton.IsEnabled=writable;
         CommitEditsButton.IsEnabled=writable;RevertEditsButton.IsEnabled=session is not null && !_vm.Busy;
         EditStatus.Text=_vm.Tab?.Connection is {} closed&&_vm.IsClosed(closed)?"连接已关闭 · 本地改动已保留，重新连接后可继续":session is null ? "只读 · 从对象树打开有主键的关系表可编辑" : session.CommitUncertain ? "提交结果未知 · 请核对数据库后重新加载" : $"待提交 {session.PendingCount} 行 · 双击单元格编辑";
@@ -106,19 +110,28 @@ public sealed partial class MainWindow
     }
     private void AddDataRow(object? sender,RoutedEventArgs e)
     {
-        if(_vm.Busy || !FlushGridEdits() || _vm.Tab?.Edits is not {} session)return;
-        try{var row=session.AddRow();Results.SelectedItem=_resultRows?.FirstOrDefault(v=>ReferenceEquals(v.Row,row));}
+        if(_vm.Busy || Results.IsReadOnly || !FlushGridEdits() || _vm.Tab?.Edits is not {} session)return;
+        try{
+            if(_resultFilter.Length>0)ClearResultSearch(sender,e);
+            var row=session.AddRow();
+            Results.SelectedItem=_resultRows?.FirstOrDefault(v=>ReferenceEquals(v.Row,row));
+            Results.CurrentColumn=Results.Columns.FirstOrDefault(c=>!c.IsReadOnly);
+            Results.ScrollIntoView(Results.SelectedItem,Results.CurrentColumn);
+            Results.Focus();
+        }
         catch(Exception ex){_vm.Log("无法新增行："+ex.Message);}
     }
     private async void DeleteDataRow(object? sender,RoutedEventArgs e)
     {
-        if(_vm.Busy || !FlushGridEdits() || _vm.Tab?.Edits is not {} session || Results.SelectedItem is not ResultRow selected)return;
-        if(!await Confirm("将选中行标记为删除？点击“提交变更”后才会修改数据库。","标记删除"))return;
-        try{session.DeleteRow(selected.Row);}catch(Exception ex){_vm.Log("无法删除行："+ex.Message);}
+        if(_vm.Busy || !FlushGridEdits() || _vm.Tab?.Edits is not {} session || Results.IsReadOnly)return;
+        var selected=SelectedRows();
+        if(selected.Length==0 || !await Confirm($"将选中的 {selected.Length} 行标记为删除？点击“提交变更”后才会修改数据库。","标记删除"))return;
+        if(!ReferenceEquals(session,_vm.Tab?.Edits) || _vm.Busy || Results.IsReadOnly)return;
+        try{session.DeleteRows(selected.Select(row=>row.Row).ToArray());}catch(Exception ex){_vm.Log("无法删除行："+ex.Message);}
     }
     private void SetCellNull(object? sender,RoutedEventArgs e)
     {
-        if(_vm.Busy || !FlushGridEdits() || _vm.Tab?.Edits is not {} session || Results.SelectedItem is not ResultRow selected || Results.CurrentColumn is not {} column)return;
+        if(_vm.Busy || Results.IsReadOnly || !FlushGridEdits() || _vm.Tab?.Edits is not {} session || Results.SelectedItem is not ResultRow selected || Results.CurrentColumn is not {} column)return;
         try{session.SetNull(selected.Row,Results.Columns.IndexOf(column));}catch(Exception ex){_vm.Log(ex.Message);}
     }
     private async void CommitDataEdits(object? sender,RoutedEventArgs e)

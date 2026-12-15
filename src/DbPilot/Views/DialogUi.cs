@@ -128,7 +128,8 @@ internal static class DialogUi
         var dialog=Dialog(title,480);
         dialog.SizeToContent=SizeToContent.Height;
         dialog.CanResize=false;
-        var body=new Border{Padding=new Thickness(24,20,24,12),Child=new TextBlock{Text=message,TextWrapping=TextWrapping.Wrap,LineHeight=20}};
+        var body=new Border{Padding=new Thickness(24,20,24,12),Child=new ScrollViewer{
+            MaxHeight=340,Content=new TextBlock{Text=message,TextWrapping=TextWrapping.Wrap,LineHeight=20}}};
         var cancel=Secondary("取消",()=>dialog.Close(false),88);
         Button confirm=confirmText.Contains("删除")||confirmText.Contains("放弃")?Danger(confirmText,()=>dialog.Close(true)):Primary(confirmText,()=>dialog.Close(true),88);
         dialog.Content=Shell(title,null,body,Footer(null,cancel,confirm));
