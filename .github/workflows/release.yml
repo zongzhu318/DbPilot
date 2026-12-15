@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '可选：留空时自动取上一个稳定版 +1；填写时必须是尚未发布的全新标签（如 v0.3.1）'
+        description: '可选：留空时自动取上一个稳定版 +1；填写时必须是尚未发布的全新版本号（如 v0.3.1 或 0.3.1，标签统一为 v 前缀）'
         required: false
         type: string
 concurrency:
@@ -30,7 +30,7 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: 测试更新源生成
@@ -57,7 +57,9 @@ jobs:
           else
             VERSION="${TAG#v}"
             if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "::warning::用户录入的版本号有问题：「${VERSION}」不是合法的 X.Y.Z 格式，将在校验阶段失败" >&2
+              echo "::warning::用户录入的版本号有问题：「${TAG}」不是合法的 vX.Y.Z 或 X.Y.Z 格式，将在校验阶段失败" >&2
+            else
+              TAG="v${VERSION}"
             fi
           fi
           echo "本次发布版本号：${VERSION}"
